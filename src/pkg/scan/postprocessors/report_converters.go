@@ -66,7 +66,7 @@ func (c *nativeToRelationalSchemaConverter) ToRelationalSchema(ctx context.Conte
 		return "", "", errors.Wrap(err, "Error when toSchema V1 report to V2")
 	}
 
-	if err := c.toSchema(ctx, reportUUID, registrationUUID, digest, reportData); err != nil {
+	if err := c.toSchema(ctx, reportUUID, registrationUUID, digest, rawReport); err != nil {
 		return "", "", errors.Wrap(err, "Error when converting vulnerability report")
 	}
 
@@ -97,25 +97,26 @@ func (c *nativeToRelationalSchemaConverter) FromRelationalSchema(ctx context.Con
 	return rp, nil
 }
 
-func (c *nativeToRelationalSchemaConverter) toSchema(ctx context.Context, reportUUID string, registrationUUID string, _ string, rawReportData string) error {
-	var vulnReport vuln.Report
-	err := json.Unmarshal([]byte(rawReportData), &vulnReport)
-	if err != nil {
-		return err
-	}
-
-	var cveIDs []any
+func (c *nativeToRelationalSchemaConverter) toSchema(ctx context.Context, reportUUID string, registrationUUID string, _ string, vulnReport *vuln.Report) error {
 	for _, v := range vulnReport.Vulnerabilities {
 		v.Severity = vuln.ParseSeverityVersion3(v.Severity.String())
-		cveIDs = append(cveIDs, v.ID)
-	}
-
-	records, err := c.dao.List(ctx, q.New(q.KeyWords{"cve_id": q.NewOrList(cveIDs), "registration_uuid": registrationUUID}))
-	if err != nil {
-		return err
 	}
 
 	l := vulnReport.GetVulnerabilityItemList()
+
+	// Only load the records of the vulnerabilities in the report. Matching on
+	// cve_id alone loads the records of every package and version that has the
+	// CVE, which takes a lot of memory and a full scan of vulnerability_record.
+	keys := make([]scan.VulnerabilityRecordKey, 0, len(l.Items()))
+	for _, v := range l.Items() {
+		keys = append(keys, scan.VulnerabilityRecordKey{CVEID: v.ID, Package: v.Package, PackageVersion: v.Version})
+	}
+
+	records, err := c.dao.ListByKeys(ctx, registrationUUID, keys)
+	if err != nil {
+		return err
+	}
+
 	s := lib.Set{}
 
 	var (
