@@ -17,6 +17,8 @@ package blob
 import (
 	"io"
 	"net/http"
+	"slices"
+	"strings"
 
 	"github.com/goharbor/harbor/src/common"
 	"github.com/goharbor/harbor/src/lib"
@@ -79,14 +81,20 @@ func PutManifestMiddleware() func(http.Handler) http.Handler {
 			return err
 		}
 
+		// Concurrent pushes lock the blob and project_blob rows of shared references;
+		// a common digest order keeps opposite descriptor orders from deadlocking.
+		refs := slices.SortedFunc(slices.Values(manifest.References()), func(a, b distribution.Descriptor) int {
+			return strings.Compare(a.Digest.String(), b.Digest.String())
+		})
+
 		// sync blobs
-		if err := blobController.Sync(ctx, manifest.References()); err != nil {
+		if err := blobController.Sync(ctx, refs); err != nil {
 			logger.Errorf("sync missing blobs from manifest %s failed, error: %c", descriptor.Digest.String(), err)
 			return err
 		}
 
 		// NOTE: associate all blobs with project because the already exist associations may cleanup by others
-		for _, reference := range manifest.References() {
+		for _, reference := range refs {
 			if err := blobController.AssociateWithProjectByDigest(ctx, reference.Digest.String(), p.ProjectID); err != nil {
 				return err
 			}
