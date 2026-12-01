@@ -76,10 +76,9 @@ type Controller interface {
 	// Refresh refresh quota for the reference object
 	Refresh(ctx context.Context, reference, referenceID string, options ...Option) error
 
-	// Request request resources to run f
-	// Before run the function, it reserves the resources,
-	// then runs f and refresh quota when f success，
-	// in the finally it releases the resources which reserved at the beginning.
+	// Request reserves resources for f. Inside a transaction it reserves after
+	// f, so it can deny a request whose f already ran: callers must roll the
+	// transaction back when it returns an error.
 	Request(ctx context.Context, reference, referenceID string, resources types.ResourceList, f func() error) error
 
 	// Update update quota
@@ -300,7 +299,7 @@ func (c *controller) Request(ctx context.Context, reference, referenceID string,
 	if err != nil {
 		applied, er := c.quotaMgr.AddUsage(ctx, reference, referenceID, negate(resources), false)
 		if er == nil && !applied {
-			// a refresh already recomputed the usage without this reservation
+			// a refresh between reserve and rollback can drop the reservation
 			er = errors.New("usage is below the reservation, left unchanged")
 		}
 		if er != nil {

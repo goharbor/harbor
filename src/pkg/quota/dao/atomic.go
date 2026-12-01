@@ -45,9 +45,8 @@ func (d *dao) AddUsage(ctx context.Context, reference, referenceID string, delta
 		setParams = append(setParams, v)
 		switch {
 		case v < 0:
-			// a refresh between a reservation and its rollback already dropped
-			// the reservation from used; subtracting it again would erase
-			// other usage, so leave the refreshed figure alone
+			// a refresh before the rollback may have dropped the reservation;
+			// this only catches it when subtracting would go below zero
 			conds = append(conds, fmt.Sprintf("COALESCE((u.used->>%s)::bigint, 0) + ?::bigint >= 0", lit))
 			condParams = append(condParams, v)
 		case enforce && v > 0:
