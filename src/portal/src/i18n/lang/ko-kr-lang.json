@@ -1018,7 +1018,7 @@
             "SCANNING_PERCENT": "스캔 완료 퍼센테이지:",
             "SCANNING_PERCENT_EXPLAIN": "스캔 완료 비율은 성공적으로 스캔한 이미지 수 / 이미지 인덱스 내에서 참조된 총 이미지 수로 계산됩니다.",
             "TOOLTIPS_TITLE": "{{totalPackages}} {{package}}의 {{totalVulnerability}}가 {{vulnerability}}을 알고있습니다.",
-            "TOOLTIPS_TITLE_SINGULAR": "{{package}}의 {{totalVulnerability}} 가 {{vulnerability}}를 알고있습니다.",
+            "TOOLTIPS_TITLE_SINGULAR": "{{totalPackages}} {{package}}의 {{totalVulnerability}} 가 {{vulnerability}}를 알고있습니다.",
             "TOOLTIPS_TITLE_ZERO": "인식 가능한 취약점이 감지되지 않았습니다."
         },
         "SEVERITY": {
