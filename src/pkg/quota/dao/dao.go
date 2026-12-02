@@ -49,6 +49,14 @@ type DAO interface {
 
 	// List list quotas
 	List(ctx context.Context, query *q.Query) ([]*models.Quota, error)
+
+	// AddUsage applies delta to the usage of the reference object in a single
+	// statement, so concurrent callers never retry. Only the usage row is
+	// locked: a hard limit lowered while the statement waits is not seen.
+	// applied is false when the limit would be exceeded, hard has no entry for
+	// the resource, a negative delta would take the usage below zero, or the
+	// quota does not exist.
+	AddUsage(ctx context.Context, reference, referenceID string, delta types.ResourceList, enforce bool) (applied bool, err error)
 }
 
 // New returns an instance of the default DAO

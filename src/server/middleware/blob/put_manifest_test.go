@@ -19,6 +19,7 @@ import (
 	"net/http"
 	"net/http/httptest"
 	"strings"
+	"sync"
 	"testing"
 
 	"github.com/google/uuid"
@@ -29,6 +30,7 @@ import (
 	pkg_blob "github.com/goharbor/harbor/src/pkg/blob"
 	blob_models "github.com/goharbor/harbor/src/pkg/blob/models"
 	"github.com/goharbor/harbor/src/pkg/distribution"
+	"github.com/goharbor/harbor/src/server/middleware/transaction"
 	htesting "github.com/goharbor/harbor/src/testing"
 )
 
@@ -42,13 +44,13 @@ func (suite *PutManifestMiddlewareTestSuite) SetupSuite() {
 }
 
 func (suite *PutManifestMiddlewareTestSuite) pushBlob(name string, digest string, size int64) {
-	req := suite.NewRequest(http.MethodPut, fmt.Sprintf("/v2/%s/blobs/uploads/%s", name, uuid.New().String()), nil)
+	req := suite.NewRequest(http.MethodPut, fmt.Sprintf("/v2/%s/blobs/uploads/%s?digest=%s", name, uuid.New().String(), digest), nil)
 	req.Header.Set("Content-Length", fmt.Sprintf("%d", size))
 	res := httptest.NewRecorder()
 
 	next := suite.NextHandler(http.StatusCreated, map[string]string{"Docker-Content-Digest": digest})
 	PutBlobUploadMiddleware()(next).ServeHTTP(res, req)
-	suite.Equal(res.Code, http.StatusCreated)
+	suite.Require().Equal(http.StatusCreated, res.Code)
 }
 
 func (suite *PutManifestMiddlewareTestSuite) prepare(name string) (distribution.Manifest, distribution.Descriptor, *http.Request) {
@@ -198,6 +200,49 @@ func (suite *PutManifestMiddlewareTestSuite) TestMFInDelete() {
 				suite.Equal(reference.Size, b.Size)
 				suite.Equal(blob_models.StatusNone, b.Status)
 			}
+		}
+	})
+}
+
+func (suite *PutManifestMiddlewareTestSuite) manifestRequest(name string, layers ...string) *http.Request {
+	var descriptors []string
+	for _, l := range layers {
+		descriptors = append(descriptors, fmt.Sprintf(`{"mediaType":"application/vnd.oci.image.layer.v1.tar+gzip","size":100,"digest":"%s"}`, l))
+	}
+	body := fmt.Sprintf(`{"schemaVersion":2,"mediaType":"application/vnd.oci.image.manifest.v1+json",`+
+		`"config":{"mediaType":"application/vnd.oci.image.config.v1+json","size":100,"digest":"%s"},"layers":[%s]}`,
+		suite.DigestString(), strings.Join(descriptors, ","))
+	req := suite.NewRequest(http.MethodPut, fmt.Sprintf("/v2/%s/manifests/latest", name), strings.NewReader(body))
+	req.Header.Set("Content-Type", "application/vnd.oci.image.manifest.v1+json")
+	return req.WithContext(lib.WithArtifactInfo(req.Context(), lib.ArtifactInfo{Repository: name, Reference: "latest", Tag: "latest"}))
+}
+
+// Two pushes that list the same fresh layers in opposite order lock the blob and
+// project_blob rows in opposite order unless the middleware sorts them.
+func (suite *PutManifestMiddlewareTestSuite) TestOppositeLayerOrderDoesNotDeadlock() {
+	suite.WithProject(func(_ int64, projectName string) {
+		h := transaction.Middleware()(PutManifestMiddleware()(suite.NextHandler(http.StatusCreated, nil)))
+		for range 20 {
+			x, y := suite.DigestString(), suite.DigestString()
+			suite.pushBlob(projectName+"/a", x, 100)
+			suite.pushBlob(projectName+"/a", y, 100)
+
+			var wg sync.WaitGroup
+			codes := make([]int, 2)
+			for i, req := range []*http.Request{
+				suite.manifestRequest(projectName+"/a", x, y),
+				suite.manifestRequest(projectName+"/b", y, x),
+			} {
+				wg.Add(1)
+				go func() {
+					defer wg.Done()
+					res := httptest.NewRecorder()
+					h.ServeHTTP(res, req)
+					codes[i] = res.Code
+				}()
+			}
+			wg.Wait()
+			suite.Equal([]int{http.StatusCreated, http.StatusCreated}, codes)
 		}
 	})
 }
