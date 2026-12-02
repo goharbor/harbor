@@ -1150,7 +1150,7 @@
         "PROJECT_QUOTA_DEFAULT_DISK": "Default quota space per project",
         "EDIT_PROJECT_QUOTAS": "Proje Kotalarını Düzenle",
         "EDIT_DEFAULT_PROJECT_QUOTAS": "Varsayılan Proje Kotalarını Düzenle",
-        "SET_QUOTAS": "Proje 'kütüphanesi' için proje kotalarını ayarlayın",
+        "SET_QUOTAS": "Proje '{{params}}' için proje kotalarını ayarlayın",
         "SET_DEFAULT_QUOTAS": "Yeni projeler oluştururken varsayılan proje kotalarını ayarlayın",
         "COUNT_QUOTA": "Eser Adeti",
         "COUNT_DEFAULT_QUOTA": "Varsayılan eser sayısı",
