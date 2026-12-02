@@ -138,7 +138,9 @@ def restart_process(process):
         run_command_with_popen("kill " + pid.strip())
         time.sleep(3)
     else:
-        raise RuntimeError("Failed to stop process {}".format(full_process_name))
+        pid = run_command_with_popen("pidof " + full_process_name)
+        if pid and pid.strip():
+            raise RuntimeError("Failed to stop process {}".format(full_process_name))
 
     # Preserve the existing cleanup behavior; do not delete Docker's image store.
     run_command_with_popen("rm -rf /var/lib/" + name + "/*")
