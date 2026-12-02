@@ -68,16 +68,19 @@ func (c *nativeToRelationalSchemaConverter) ToRelationalSchema(ctx context.Conte
 		return "", "", errors.Errorf("null vulnerability report for report UUID %s", reportUUID)
 	}
 
-	// One transaction, so a failed conversion leaves the records and the report's links as they were.
+	// One transaction, so a failed conversion leaves the records, the report's links and its
+	// counts as they were.
 	err := orm.WithTransaction(func(ctx context.Context) error {
-		return c.toSchema(ctx, reportUUID, registrationUUID, digest, rawReport)
+		if err := c.toSchema(ctx, reportUUID, registrationUUID, digest, rawReport); err != nil {
+			return errors.Wrap(err, "Error when converting vulnerability report")
+		}
+		if err := c.updateReport(ctx, rawReport.Vulnerabilities, reportUUID); err != nil {
+			return errors.Wrap(err, "Error when updating report")
+		}
+		return nil
 	})(orm.SetTransactionOpNameToContext(ctx, "tx-convert-report"))
 	if err != nil {
-		return "", "", errors.Wrap(err, "Error when converting vulnerability report")
-	}
-
-	if err := c.updateReport(ctx, rawReport.Vulnerabilities, reportUUID); err != nil {
-		return "", "", errors.Wrap(err, "Error when updating report")
+		return "", "", err
 	}
 
 	rawReport.Vulnerabilities = nil
