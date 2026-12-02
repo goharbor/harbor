@@ -15,7 +15,6 @@
 package scan
 
 import (
-	"fmt"
 	"time"
 )
 
@@ -95,20 +94,6 @@ func (vr *VulnerabilityRecord) TableUnique() [][]string {
 // GetID returns the ID of the record
 func (vr *VulnerabilityRecord) GetID() int64 {
 	return vr.ID
-}
-
-// Key returns the uniq key of the vuln
-func (vr *VulnerabilityRecord) Key() string {
-	return fmt.Sprintf("%s-%s-%s", vr.CVEID, vr.Package, vr.PackageVersion)
-}
-
-// VulnerabilityRecordKey identifies a vulnerability record of a scanner, it
-// matches the unique constraint on cve_id, registration_uuid, package and
-// package_version
-type VulnerabilityRecordKey struct {
-	CVEID          string
-	Package        string
-	PackageVersion string
 }
 
 // ReportVulnerabilityRecord is relation table required to optimize data storage for both the
