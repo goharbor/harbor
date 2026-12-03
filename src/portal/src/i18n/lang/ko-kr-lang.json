@@ -638,7 +638,7 @@
         "ENABLE_FAILED": "규칙 활성화를 실패했습니다",
         "DISABLE_SUCCESS": "규칙을 성공적으로 비활성화 했습니다",
         "DISABLE_FAILED": "규칙 비활성화를 실패했습니다",
-        "DES_REPO_FLATTENING": "목적지 저장소 필터링",
+        "DES_REPO_FLATTENING": "목적지 저장소 평탄화",
         "NAMESPACE": "네임스페이스",
         "REPO_FLATTENING": "평탄화",
         "NO_FLATTING": "평탄화 안 함",
@@ -892,7 +892,7 @@
             "GROUP_CLAIM_NAME": "그룹 클레임 이름",
             "GROUP_CLAIM_NAME_INFO": "OIDC 공급자에서 구성한 사용자 지정 그룹 클레임의 이름",
             "OIDC_ADMIN_GROUP": "OIDC 관리 그룹",
-            "OIDC_ADMIN_GROUP_INFO": "OIDC 관리자 그룹 이름을 지정합니다. 이 그룹의 모든 OIDC 사용자는 항구 관리자 권한을 갖습니다. 원하지 않으시면 비워두세요.",
+            "OIDC_ADMIN_GROUP_INFO": "OIDC 관리자 그룹 이름을 지정합니다. 이 그룹의 모든 OIDC 사용자는 Harbor 관리자 권한을 갖습니다. 원하지 않으시면 비워두세요.",
             "OIDC_GROUP_FILTER": "OIDC 그룹 필터",
             "OIDC_GROUP_FILTER_INFO": "제공된 정규식과 일치하는 OIDC 그룹을 필터링합니다. 모든 그룹과 일치하려면 공백으로 유지하세요.",
             "OIDC_LOGOUT": "OIDC 세션 로그아웃"
@@ -1023,7 +1023,7 @@
         },
         "SEVERITY": {
             "CRITICAL": "심각",
-            "HIGH": "높은",
+            "HIGH": "높음",
             "MEDIUM": "중간",
             "LOW": "낮음",
             "NONE": "없음"
@@ -1891,11 +1891,11 @@
         "DATE_PICKER_PREVIOUS_MONTH": "이전 달",
         "DATE_PICKER_CURRENT_MONTH": "이번 달",
         "DATE_PICKER_NEXT_MONTH": "다음 달",
-        "DATE_PICKER_PREVIOUS_DECADE": "작년",
-        "DATE_PICKER_NEXT_DECADE": "내년",
-        "DATE_PICKER_CURRENT_DECADE": "올해",
+        "DATE_PICKER_PREVIOUS_DECADE": "이전 10년",
+        "DATE_PICKER_NEXT_DECADE": "다음 10년",
+        "DATE_PICKER_CURRENT_DECADE": "올해로 이동",
         "DATE_PICKER_SELECT_MONTH_TEXT": "월을 선택하세요. 현재 월은 {CALENDAR_MONTH}입니다",
-        "DATE_PICKER_SELECT_YEAR_TEXT": "년을 선택해서요. 올해는 {CALENDAR_YEAR}입니다",
+        "DATE_PICKER_SELECT_YEAR_TEXT": "연도를 선택하세요. 현재 연도는 {CALENDAR_YEAR}년입니다",
         "DATE_PICKER_SELECTED_LABEL": "{FULL_DATE} - 선택 됨"
     },
     "BANNER_MESSAGE": {
