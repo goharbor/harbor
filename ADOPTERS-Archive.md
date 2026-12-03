@@ -1,4 +1,4 @@
-# Original Adopters file which was achived in favour of https://goharbor.io/community/
+# Original Adopters file which was archived in favour of https://goharbor.io/community/
 
 # Harbor Adopters - Archive
 
