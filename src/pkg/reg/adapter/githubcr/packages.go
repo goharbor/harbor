@@ -71,6 +71,9 @@ func (a *adapter) listRepositories(pattern string) ([]string, error) {
 // or one {a,b} group. A wildcard owner is not possible, because the adapter
 // must not list all repositories on ghcr.io.
 func ownersOf(pattern string) ([]string, error) {
+	if pattern == "" {
+		return nil, errors.New("a repository name filter with a fixed owner is required for GitHub Container Registry")
+	}
 	owner, _, _ := strings.Cut(pattern, "/")
 	owners, ok := util.IsSpecificPathComponent(owner)
 	if !ok {

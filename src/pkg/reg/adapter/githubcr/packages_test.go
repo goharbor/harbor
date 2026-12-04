@@ -232,6 +232,7 @@ func Test_ownersOf(t *testing.T) {
 		{pattern: "*/apps", wantErr: true},
 		{pattern: "**", wantErr: true},
 		{pattern: "my-*/x", wantErr: true},
+		{pattern: "", wantErr: true},
 	}
 	for _, tt := range tests {
 		t.Run(tt.pattern, func(t *testing.T) {
