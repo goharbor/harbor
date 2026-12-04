@@ -55,6 +55,9 @@ func (f *factory) AdapterPattern() *model.AdapterPattern {
 	return getAdapterPattern()
 }
 
+// ghcrURL is the URL of the GitHub container registry.
+const ghcrURL = "https://ghcr.io"
+
 func getAdapterPattern() *model.AdapterPattern {
 	return &model.AdapterPattern{
 		EndpointPattern: &model.EndpointPattern{
@@ -62,7 +65,7 @@ func getAdapterPattern() *model.AdapterPattern {
 			Endpoints: []*model.Endpoint{
 				{
 					Key:   "ghcr.io",
-					Value: "https://ghcr.io",
+					Value: ghcrURL,
 				},
 			},
 		},
@@ -80,7 +83,10 @@ type adapter struct {
 	*native.Adapter
 	registry *model.Registry
 	// apiURL is the GitHub REST API URL. The adapter uses it to list the
-	// packages of an owner for wildcard repository name filters.
+	// packages of an owner for wildcard repository name filters. It is empty
+	// when the registry is not ghcr.io, because the GitHub API only knows the
+	// packages on ghcr.io. Then the adapter does not send the credential of a
+	// different registry to the GitHub API.
 	apiURL string
 }
 
@@ -100,10 +106,16 @@ func newAdapter(registry *model.Registry) *adapter {
 		common_http.WithCACert(registry.CACertificate),
 	)
 
+	// only the packages on ghcr.io are on the GitHub API
+	apiURL := ""
+	if utils.EqualURL(registry.URL, ghcrURL) {
+		apiURL = githubAPIURL
+	}
+
 	return &adapter{
 		Adapter:  native.NewAdapter(registry),
 		registry: registry,
-		apiURL:   githubAPIURL,
+		apiURL:   apiURL,
 		client: common_http.NewClient(
 			&http.Client{
 				Transport: transport,

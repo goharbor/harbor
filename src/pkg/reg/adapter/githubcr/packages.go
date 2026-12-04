@@ -82,6 +82,9 @@ func ownersOf(pattern string) ([]string, error) {
 // listPackages returns the container packages of owner. It tries the org
 // endpoint first. If the org does not exist, it tries the user endpoint.
 func (a *adapter) listPackages(owner string) ([]*githubPackage, error) {
+	if a.apiURL == "" {
+		return nil, fmt.Errorf("wildcard repository name filters are only supported for %s", ghcrURL)
+	}
 	var packages []*githubPackage
 	err := a.client.GetAndIteratePagination(buildPackagesURL(a.apiURL, "orgs", owner), &packages)
 	var httpErr *common_http.Error

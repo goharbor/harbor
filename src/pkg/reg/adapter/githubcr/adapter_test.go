@@ -310,4 +310,13 @@ func Test_native_FetchArtifacts(t *testing.T) {
 	}
 }
 
+func Test_FetchArtifacts_wildcardNotGHCR(t *testing.T) {
+	a := newAdapter(&model.Registry{URL: "https://containers.ghes.example.com"})
+	_, err := a.FetchArtifacts([]*model.Filter{
+		{Type: model.FilterTypeName, Value: "my-org/**"},
+	})
+	require.Error(t, err)
+	assert.Contains(t, err.Error(), "only supported for https://ghcr.io")
+}
+
 // ***************************************
