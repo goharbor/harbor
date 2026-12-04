@@ -45,6 +45,11 @@ var (
 	mediaTypeCosignConfig = "application/vnd.dev.cosign.artifact.sig.v1+json"
 	// cosign media type in artifact type (New Format)
 	mediaTypeCosignArtifactType = "application/vnd.dev.sigstore.bundle.v0.3+json"
+	// annotation on a Sigstore bundle manifest telling a signature from an
+	// attestation, see the cosign bundle spec
+	cosignBundleContentAnnotation = "dev.sigstore.bundle.content"
+	// value of cosignBundleContentAnnotation for a signature bundle
+	cosignBundleContentMessageSignature = "message-signature"
 
 	// annotation of nydus image
 	layerAnnotationNydusBootstrap = "containerd.io/snapshot/nydus-bootstrap"
@@ -151,24 +156,7 @@ func Middleware() func(http.Handler) http.Handler {
 				Size:              art.Size,
 				Digest:            art.Digest,
 			}
-			accData.Type = model.TypeSubject
-			// since oci-spec 1.1, image type may from artifactType if presents, otherwise would be Config.MediaType
-			fromType := mf.Config.MediaType
-			if mf.ArtifactType != "" {
-				fromType = mf.ArtifactType
-			}
-			switch fromType {
-			case ocispec.MediaTypeImageConfig, schema2.MediaTypeImageConfig:
-				if isNydusImage(mf) {
-					accData.Type = model.TypeNydusAccelerator
-				}
-			case mediaTypeNotationLayer:
-				accData.Type = model.TypeNotationSignature
-			case mediaTypeCosignConfig, mediaTypeCosignArtifactType:
-				accData.Type = model.TypeCosignSignature
-			case mediaTypeHarborSBOM:
-				accData.Type = model.TypeHarborSBOM
-			}
+			accData.Type = accessoryTypeFor(mf)
 			if subjectArt != nil {
 				accData.SubArtifactID = subjectArt.ID
 			}
@@ -227,6 +215,36 @@ func Middleware() func(http.Handler) http.Handler {
 }
 
 // isNydusImage checks if the image is a nydus image.
+// accessoryTypeFor returns the accessory type of an artifact from its manifest,
+// defaulting to a plain subject accessory.
+func accessoryTypeFor(mf *ocispec.Manifest) string {
+	// since oci-spec 1.1, image type may from artifactType if presents, otherwise would be Config.MediaType
+	fromType := mf.Config.MediaType
+	if mf.ArtifactType != "" {
+		fromType = mf.ArtifactType
+	}
+	switch fromType {
+	case ocispec.MediaTypeImageConfig, schema2.MediaTypeImageConfig:
+		if isNydusImage(mf) {
+			return model.TypeNydusAccelerator
+		}
+	case mediaTypeNotationLayer:
+		return model.TypeNotationSignature
+	case mediaTypeCosignConfig:
+		return model.TypeCosignSignature
+	case mediaTypeCosignArtifactType:
+		// Cosign v3 stores signatures and attestations as Sigstore bundles with
+		// the same artifact type, so the annotation is the only way to tell them
+		// apart. An attestation must not satisfy a signature policy.
+		if mf.Annotations[cosignBundleContentAnnotation] == cosignBundleContentMessageSignature {
+			return model.TypeCosignSignature
+		}
+	case mediaTypeHarborSBOM:
+		return model.TypeHarborSBOM
+	}
+	return model.TypeSubject
+}
+
 func isNydusImage(manifest *ocispec.Manifest) bool {
 	layers := manifest.Layers
 	if len(layers) != 0 {
