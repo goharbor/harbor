@@ -203,6 +203,27 @@ func (d *daoTestSuite) TestCount() {
 	d.True(total > 1)
 }
 
+func (d *daoTestSuite) TestListKeyset() {
+	// child02 is untagged and referenced by the parent, so the base filter hides it on every page.
+	page := func(after int64) []int64 {
+		query := &q.Query{PageSize: 1, Sorts: []*q.Sort{q.NewSort("ID", false)}, Keywords: map[string]any{}}
+		if after > 0 {
+			query.Keywords["id__gt"] = after
+		}
+		artifacts, err := d.dao.List(d.ctx, query)
+		d.Require().Nil(err)
+		var ids []int64
+		for _, art := range artifacts {
+			ids = append(ids, art.ID)
+		}
+		return ids
+	}
+
+	d.Equal([]int64{d.childArt01ID}, page(d.parentArtID))
+	d.Empty(page(d.childArt01ID))
+	d.Equal([]int64{d.parentArtID}, page(d.parentArtID-1))
+}
+
 func (d *daoTestSuite) TestList() {
 	// query by repository ID: both tagged and untagged artifacts
 	artifacts, err := d.dao.List(d.ctx, &q.Query{
