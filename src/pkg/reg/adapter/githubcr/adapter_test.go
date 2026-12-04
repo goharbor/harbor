@@ -103,11 +103,15 @@ func Test_native_FetchArtifacts(t *testing.T) {
 					Value: "b1",
 				},
 			},
-			wantErr: false,
+			wantErr: true,
 		},
 		{
 			name: "tag not exist",
 			filters: []*model.Filter{
+				{
+					Type:  model.FilterTypeName,
+					Value: "kofj/a1",
+				},
 				{
 					Type:  model.FilterTypeTag,
 					Value: "this_tag_not_exist_in_the_mock_server",
@@ -296,9 +300,7 @@ func Test_native_FetchArtifacts(t *testing.T) {
 				require.Len(t, resources, 0)
 				require.NotNil(t, err)
 			} else {
-				if err != nil {
-					t.Logf("Name=%s, error: %v", t.Name(), err)
-				}
+				require.NoError(t, err)
 				require.Equal(t, len(tt.want), len(resources))
 				for i, resource := range resources {
 					require.NotNil(t, resource.Metadata)
