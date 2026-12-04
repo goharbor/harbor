@@ -76,10 +76,27 @@ func ownersOf(pattern string) ([]string, error) {
 	}
 	owner, _, _ := strings.Cut(pattern, "/")
 	owners, ok := util.IsSpecificPathComponent(owner)
-	if !ok {
+	if ok {
+		owners = uniqueCaseInsensitive(owners)
+	}
+	if len(owners) == 0 {
 		return nil, fmt.Errorf("the owner %q in the repository name filter %q is not valid", owner, pattern)
 	}
 	return owners, nil
+}
+
+func uniqueCaseInsensitive(owners []string) []string {
+	seen := map[string]bool{}
+	var unique []string
+	for _, owner := range owners {
+		key := strings.ToLower(owner)
+		if owner == "" || seen[key] {
+			continue
+		}
+		seen[key] = true
+		unique = append(unique, owner)
+	}
+	return unique
 }
 
 // listPackages returns the container packages of owner. It tries the org
