@@ -138,12 +138,20 @@ export class SystemRobotAccountsComponent implements OnInit, OnDestroy {
                             .pipe(
                                 finalize(() => {
                                     this.loading = false;
+                                }),
+                                catchError(error => {
+                                    // Keep the filter subscription alive after a failed request.
+                                    this.msgHandler.handleError(error);
+                                    return of(null);
                                 })
                             );
                     })
                 )
                 .subscribe(
                     response => {
+                        if (!response) {
+                            return;
+                        }
                         this.total = Number.parseInt(
                             response.headers.get('x-total-count'),
                             10
