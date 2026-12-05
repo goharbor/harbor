@@ -84,8 +84,13 @@ func SkipPolicyChecking(r *http.Request, projectID, artID int64) (bool, error) {
 	if err != nil {
 		return false, err
 	}
-	if len(accs) > 0 && (accs[0].GetData().Type == model.TypeCosignSignature || accs[0].GetData().Type == model.TypeNotationSignature) {
-		return true, nil
+	if len(accs) > 0 {
+		switch accs[0].GetData().Type {
+		case model.TypeCosignSignature, model.TypeNotationSignature, model.TypeCosignAttestation:
+			// A cosign attestation is not a signature, but pulling it must not be
+			// blocked by the signature or vulnerability policy either.
+			return true, nil
+		}
 	}
 
 	return false, nil

@@ -45,11 +45,12 @@ var (
 	mediaTypeCosignConfig = "application/vnd.dev.cosign.artifact.sig.v1+json"
 	// cosign media type in artifact type (New Format)
 	mediaTypeCosignArtifactType = "application/vnd.dev.sigstore.bundle.v0.3+json"
-	// annotation on a Sigstore bundle manifest telling a signature from an
-	// attestation, see the cosign bundle spec
-	cosignBundleContentAnnotation = "dev.sigstore.bundle.content"
-	// value of cosignBundleContentAnnotation for a signature bundle
-	cosignBundleContentMessageSignature = "message-signature"
+	// annotation on a Sigstore bundle manifest carrying the predicate type,
+	// which is how cosign tells signatures from attestations
+	cosignBundlePredicateTypeAnnotation = "dev.sigstore.bundle.predicateType"
+	// predicate type of a cosign signature bundle; attestations use other
+	// predicate types such as https://slsa.dev/provenance/v1
+	cosignBundleSignaturePredicateType = "https://sigstore.dev/cosign/sign/v1"
 
 	// annotation of nydus image
 	layerAnnotationNydusBootstrap = "containerd.io/snapshot/nydus-bootstrap"
@@ -234,11 +235,13 @@ func accessoryTypeFor(mf *ocispec.Manifest) string {
 		return model.TypeCosignSignature
 	case mediaTypeCosignArtifactType:
 		// Cosign v3 stores signatures and attestations as Sigstore bundles with
-		// the same artifact type, so the annotation is the only way to tell them
-		// apart. An attestation must not satisfy a signature policy.
-		if mf.Annotations[cosignBundleContentAnnotation] == cosignBundleContentMessageSignature {
+		// the same artifact type, so the predicate type tells them apart, as it
+		// does in cosign itself. An attestation must not satisfy a signature
+		// policy, but it keeps the pull exemption signatures get.
+		if mf.Annotations[cosignBundlePredicateTypeAnnotation] == cosignBundleSignaturePredicateType {
 			return model.TypeCosignSignature
 		}
+		return model.TypeCosignAttestation
 	case mediaTypeHarborSBOM:
 		return model.TypeHarborSBOM
 	}

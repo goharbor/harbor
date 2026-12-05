@@ -43,4 +43,5 @@ func New(data model.AccessoryData) model.Accessory {
 
 func init() {
 	model.Register(model.TypeCosignSignature, New)
+	model.Register(model.TypeCosignAttestation, New)
 }
