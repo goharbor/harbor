@@ -16,7 +16,9 @@ package image // nolint:revive
 
 import (
 	"errors"
+	"fmt"
 	"net/http"
+	"net/url"
 	"os"
 	"strconv"
 	"strings"
@@ -26,14 +28,21 @@ import (
 	"github.com/docker/distribution/manifest/manifestlist"
 	"github.com/docker/distribution/manifest/schema1"
 	"github.com/docker/distribution/manifest/schema2"
+	"github.com/opencontainers/go-digest"
 	v1 "github.com/opencontainers/image-spec/specs-go/v1"
 
 	common_http "github.com/goharbor/harbor/src/common/http"
 	trans "github.com/goharbor/harbor/src/controller/replication/transfer"
 	"github.com/goharbor/harbor/src/lib"
+	liberrors "github.com/goharbor/harbor/src/lib/errors"
 	"github.com/goharbor/harbor/src/lib/log"
 	"github.com/goharbor/harbor/src/pkg/reg/adapter"
 	"github.com/goharbor/harbor/src/pkg/reg/model"
+)
+
+const (
+	maxReferrersDepth = 5
+	maxReferrersPages = 100
 )
 
 var (
@@ -85,6 +94,9 @@ type transfer struct {
 	isStopped trans.StopFunc
 	src       adapter.ArtifactRegistry
 	dst       adapter.ArtifactRegistry
+	// guards the referrers traversal against cycles
+	referrersVisited     map[string]struct{}
+	referrersUnsupported bool
 }
 
 func (t *transfer) Transfer(src *model.Resource, dst *model.Resource, opts *trans.Options) error {
@@ -185,6 +197,7 @@ func (t *transfer) copy(src *repository, dst *repository, override bool, opts *t
 	if opts.Speed > 0 {
 		t.logger.Infof("limit network speed at %d kb/s", opts.Speed)
 	}
+	t.referrersVisited = map[string]struct{}{}
 
 	var err error
 	for i := range src.tags {
@@ -208,6 +221,10 @@ func (t *transfer) copy(src *repository, dst *repository, override bool, opts *t
 }
 
 func (t *transfer) copyArtifact(srcRepo, srcRef, dstRepo, dstRef string, override bool, opts *trans.Options) error {
+	return t.copyArtifactWithReferrers(srcRepo, srcRef, dstRepo, dstRef, override, opts, 0)
+}
+
+func (t *transfer) copyArtifactWithReferrers(srcRepo, srcRef, dstRepo, dstRef string, override bool, opts *trans.Options, depth int) error {
 	t.logger.Infof("copying %s:%s(source registry) to %s:%s(destination registry)...",
 		srcRepo, srcRef, dstRepo, dstRef)
 	// pull the manifest from the source registry
@@ -226,7 +243,8 @@ func (t *transfer) copyArtifact(srcRepo, srcRef, dstRepo, dstRef string, overrid
 		if digest == digest2 {
 			t.logger.Infof("the artifact %s:%s already exists on the destination registry, skip",
 				dstRepo, dstRef)
-			return nil
+			// referrers may have been attached since the last replication
+			return t.copyReferrers(srcRepo, dstRepo, digest, opts, depth)
 		}
 		// the same name artifact exists, but not allowed to override
 		if !override {
@@ -253,7 +271,117 @@ func (t *transfer) copyArtifact(srcRepo, srcRef, dstRepo, dstRef string, overrid
 
 	t.logger.Infof("copy %s:%s(source registry) to %s:%s(destination registry) completed",
 		srcRepo, srcRef, dstRepo, dstRef)
+
+	// after the subject is pushed, so the destination can link the referrers to it
+	return t.copyReferrers(srcRepo, dstRepo, digest, opts, depth)
+}
+
+// copyReferrers copies the artifacts whose "subject" is "dgst", e.g. cosign v3 signatures and
+// SBOMs. They are tagless and can only be discovered through the referrers API:
+// https://github.com/opencontainers/distribution-spec/blob/v1.1.1/spec.md#listing-referrers
+func (t *transfer) copyReferrers(srcRepo, dstRepo, dgst string, opts *trans.Options, depth int) error {
+	if t.referrersUnsupported || len(dgst) == 0 {
+		return nil
+	}
+	if depth >= maxReferrersDepth {
+		t.logger.Warningf("reached the max referrers depth %d at %s@%s, stop resolving", maxReferrersDepth, srcRepo, dgst)
+		return nil
+	}
+	if _, visited := t.referrersVisited[dgst]; visited {
+		return nil
+	}
+	t.referrersVisited[dgst] = struct{}{}
+
+	referrers, err := t.listReferrers(srcRepo, dgst)
+	if err != nil {
+		if err == errStopped {
+			return err
+		}
+		// the referrers API is optional, it must not fail the replication of the subject
+		t.logger.Warningf("failed to list the referrers of %s@%s, they won't be replicated: %v", srcRepo, dgst, err)
+		return nil
+	}
+
+	for _, referrer := range referrers {
+		if t.shouldStop() {
+			return errStopped
+		}
+		// the digest comes from the source and is pushed as reference to the destination,
+		// a tag or a path there would overwrite tags or escape the repository
+		parsed, err := digest.Parse(string(referrer.Digest))
+		if err != nil {
+			t.logger.Warningf("skip the referrer %q of %s@%s, it has an invalid digest: %v", referrer.Digest, srcRepo, dgst, err)
+			continue
+		}
+		ref := parsed.String()
+		t.logger.Infof("copying the referrer %s(artifactType: %s) of %s@%s ...", ref, referrer.ArtifactType, srcRepo, dgst)
+		// pushed by digest, so overriding can't replace a different artifact
+		if err := t.copyArtifactWithReferrers(srcRepo, ref, dstRepo, ref, true, opts, depth+1); err != nil {
+			return err
+		}
+	}
 	return nil
+}
+
+func (t *transfer) listReferrers(repository, dgst string) ([]v1.Descriptor, error) {
+	var (
+		descriptors []v1.Descriptor
+		rawQuery    string
+	)
+	for range maxReferrersPages {
+		if t.shouldStop() {
+			return nil, errStopped
+		}
+		index, respHeader, err := t.src.ListReferrers(repository, dgst, rawQuery)
+		if err != nil {
+			// the subject was just pulled, so a 404 means the API isn't served
+			if liberrors.IsNotFoundErr(err) {
+				t.referrersUnsupported = true
+				t.logger.Warningf("the source registry doesn't support the referrers API, no referrer will be replicated")
+			}
+			return nil, err
+		}
+		header := http.Header(respHeader)
+		// any other JSON body, e.g. an error from a reverse proxy, decodes into an empty index
+		mediaType, _, _ := strings.Cut(header.Get("Content-Type"), ";")
+		if strings.TrimSpace(mediaType) != v1.MediaTypeImageIndex {
+			t.referrersUnsupported = true
+			return nil, fmt.Errorf("the referrers API returned the unexpected content type %q", header.Get("Content-Type"))
+		}
+		if index == nil {
+			return descriptors, nil
+		}
+		descriptors = append(descriptors, index.Manifests...)
+
+		rawQuery = nextPageRawQuery(header)
+		if len(rawQuery) == 0 {
+			return descriptors, nil
+		}
+	}
+	t.logger.Warningf("the referrers of %s@%s span more than %d pages, the remaining ones are ignored",
+		repository, dgst, maxReferrersPages)
+	return descriptors, nil
+}
+
+// nextPageRawQuery keeps only the query of the "next" link, so the link can't redirect
+// the request to another origin
+func nextPageRawQuery(header http.Header) string {
+	link := header.Get("Link")
+	if len(link) == 0 {
+		return ""
+	}
+	for _, lk := range lib.ParseLinks(link) {
+		if lk.Rel != "next" {
+			continue
+		}
+		u, err := url.Parse(lk.URL)
+		if err != nil {
+			log.Warningf("failed to parse the next page link %q: %v", lk.URL, err)
+			return ""
+		}
+		return u.RawQuery
+	}
+	return ""
 }
 
 // copy the content from source registry to destination according to its media type

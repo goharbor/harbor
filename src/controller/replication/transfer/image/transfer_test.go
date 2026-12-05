@@ -17,6 +17,7 @@ package image
 import (
 	"bytes"
 	"io"
+	"net/http"
 	"testing"
 
 	"github.com/docker/distribution"
@@ -27,6 +28,7 @@ import (
 	"github.com/stretchr/testify/require"
 
 	trans "github.com/goharbor/harbor/src/controller/replication/transfer"
+	"github.com/goharbor/harbor/src/lib/errors"
 	"github.com/goharbor/harbor/src/lib/log"
 	"github.com/goharbor/harbor/src/pkg/reg/model"
 )
@@ -181,6 +183,175 @@ func TestCopyByChunk(t *testing.T) {
 	}
 	err := tr.copy(src, dst, true, trans.NewOptions(trans.WithCopyByChunk(true)))
 	require.Nil(t, err)
+}
+
+const (
+	subjectDigest  = "sha256:c6b2b2c507a0944348e0303114d8d93aaaa081732b86451d9bce1f432a537bc7"
+	referrerDigest = "sha256:a1b2b2c507a0944348e0303114d8d93aaaa081732b86451d9bce1f432a537bc7"
+	sbomDigest     = "sha256:b2b2b2c507a0944348e0303114d8d93aaaa081732b86451d9bce1f432a537bc7"
+	// refers to referrerDigest, e.g. a signature of an SBOM
+	nestedReferrerDigest = "sha256:d4b2b2c507a0944348e0303114d8d93aaaa081732b86451d9bce1f432a537bc7"
+)
+
+type referrersRegistry struct {
+	fakeRegistry
+	referrers map[string][]v1.Descriptor
+	pushed    []string
+	listed    []string
+}
+
+func (r *referrersRegistry) ManifestExist(_, reference string) (bool, *distribution.Descriptor, error) {
+	// the subject already exists on the destination, the referrers don't
+	if reference == subjectDigest || reference == "a1" {
+		return true, &distribution.Descriptor{Digest: digest.Digest(subjectDigest)}, nil
+	}
+	return false, nil, nil
+}
+
+func (r *referrersRegistry) PullManifest(repository, reference string, mediaTypes ...string) (distribution.Manifest, string, error) {
+	mani, _, err := r.fakeRegistry.PullManifest(repository, reference, mediaTypes...)
+	if err != nil {
+		return nil, "", err
+	}
+	// resolve the tag to the digest of the subject
+	if _, err := digest.Parse(reference); err != nil {
+		return mani, subjectDigest, nil
+	}
+	return mani, reference, nil
+}
+
+func (r *referrersRegistry) PushManifest(_, reference, _ string, _ []byte) (string, error) {
+	r.pushed = append(r.pushed, reference)
+	return reference, nil
+}
+
+func (r *referrersRegistry) ListReferrers(_, dgst string, rawQuery string) (*v1.Index, map[string][]string, error) {
+	r.listed = append(r.listed, dgst)
+	header := map[string][]string{"Content-Type": {v1.MediaTypeImageIndex}}
+	descriptors := r.referrers[dgst]
+	// serve one descriptor per page to exercise the pagination
+	if len(descriptors) > 1 && rawQuery == "" {
+		header["Link"] = []string{`</v2/source/referrers/` + dgst + `?last=1&n=1>; rel="next"`}
+		return &v1.Index{Manifests: descriptors[:1]}, header, nil
+	}
+	if rawQuery != "" {
+		return &v1.Index{Manifests: descriptors[1:]}, header, nil
+	}
+	return &v1.Index{Manifests: descriptors}, header, nil
+}
+
+func TestCopyReferrers(t *testing.T) {
+	reg := &referrersRegistry{
+		referrers: map[string][]v1.Descriptor{
+			subjectDigest: {
+				{Digest: digest.Digest(referrerDigest), ArtifactType: "application/vnd.dev.sigstore.bundle.v0.3+json"},
+				{Digest: digest.Digest(sbomDigest), ArtifactType: "application/spdx+json"},
+			},
+			referrerDigest: {
+				{Digest: digest.Digest(nestedReferrerDigest), ArtifactType: "application/vnd.dev.sigstore.bundle.v0.3+json"},
+			},
+		},
+	}
+	tr := &transfer{
+		logger:    log.DefaultLogger(),
+		isStopped: func() bool { return false },
+		src:       reg,
+		dst:       reg,
+	}
+
+	err := tr.copy(&repository{repository: "source", tags: []string{"a1"}},
+		&repository{repository: "destination", tags: []string{"a1"}}, true, trans.NewOptions())
+	require.Nil(t, err)
+
+	// the subject is up to date, its referrers span two pages
+	assert.Equal(t, []string{referrerDigest, nestedReferrerDigest, sbomDigest}, reg.pushed)
+	assert.Equal(t, []string{subjectDigest, subjectDigest, referrerDigest, nestedReferrerDigest, sbomDigest}, reg.listed)
+}
+
+func TestCopyReferrersInvalidDigest(t *testing.T) {
+	reg := &referrersRegistry{
+		referrers: map[string][]v1.Descriptor{
+			subjectDigest: {
+				{Digest: digest.Digest("latest")},
+				{Digest: digest.Digest("../../library/other/manifests/latest")},
+				{Digest: digest.Digest("sha256:../../x")},
+				{Digest: digest.Digest(referrerDigest)},
+			},
+		},
+	}
+	tr := &transfer{
+		logger:    log.DefaultLogger(),
+		isStopped: func() bool { return false },
+		src:       reg,
+		dst:       reg,
+	}
+
+	err := tr.copy(&repository{repository: "source", tags: []string{"a1"}},
+		&repository{repository: "destination", tags: []string{"a1"}}, false, trans.NewOptions())
+	require.Nil(t, err)
+
+	assert.Equal(t, []string{referrerDigest}, reg.pushed)
+}
+
+func TestCopyReferrersNotSupported(t *testing.T) {
+	reg := &notFoundReferrersRegistry{}
+	tr := &transfer{
+		logger:    log.DefaultLogger(),
+		isStopped: func() bool { return false },
+		src:       reg,
+		dst:       reg,
+	}
+
+	err := tr.copy(&repository{repository: "source", tags: []string{"a1", "a2"}},
+		&repository{repository: "destination", tags: []string{"b1", "b2"}}, true, trans.NewOptions())
+	require.Nil(t, err)
+	assert.True(t, tr.referrersUnsupported)
+	// not asked again for the second artifact
+	assert.Equal(t, 1, reg.calls)
+}
+
+type notFoundReferrersRegistry struct {
+	fakeRegistry
+	calls int
+}
+
+func (r *notFoundReferrersRegistry) ListReferrers(_, _ string, _ string) (*v1.Index, map[string][]string, error) {
+	r.calls++
+	return nil, nil, errors.New(nil).WithCode(errors.NotFoundCode).WithMessage("referrers not found")
+}
+
+func TestCopyReferrersUnexpectedContentType(t *testing.T) {
+	reg := &htmlReferrersRegistry{}
+	tr := &transfer{
+		logger:    log.DefaultLogger(),
+		isStopped: func() bool { return false },
+		src:       reg,
+		dst:       reg,
+	}
+
+	err := tr.copy(&repository{repository: "source", tags: []string{"a1", "a2"}},
+		&repository{repository: "destination", tags: []string{"b1", "b2"}}, true, trans.NewOptions())
+	require.Nil(t, err)
+	assert.True(t, tr.referrersUnsupported)
+	assert.Equal(t, 1, reg.calls)
+}
+
+type htmlReferrersRegistry struct {
+	fakeRegistry
+	calls int
+}
+
+func (r *htmlReferrersRegistry) ListReferrers(_, _ string, _ string) (*v1.Index, map[string][]string, error) {
+	r.calls++
+	return &v1.Index{}, map[string][]string{"Content-Type": {"text/html"}}, nil
+}
+
+func TestNextPageRawQuery(t *testing.T) {
+	assert.Equal(t, "", nextPageRawQuery(nil))
+	assert.Equal(t, "", nextPageRawQuery(http.Header{"Link": {`</v2/a/referrers/sha256:x>; rel="prev"`}}))
+	assert.Equal(t, "last=b&n=10",
+		nextPageRawQuery(http.Header{"Link": {`</v2/a/referrers/sha256:x?last=b&n=10>; rel="next"`}}))
+	assert.Equal(t, "last=b", nextPageRawQuery(http.Header{"Link": {`<https://user:pw@evil.example/x?last=b>; rel="next"`}}))
 }
 
 func TestDelete(t *testing.T) {
