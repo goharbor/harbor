@@ -68,6 +68,10 @@ const (
 	// TypeCosignSignature ...
 	TypeCosignSignature = "signature.cosign"
 
+	// TypeCosignAttestation identifies an attestation in cosign v3 Sigstore bundle format.
+	// It is not a signature, but it is exempt from the pull policies like one.
+	TypeCosignAttestation = "attestation.cosign"
+
 	// TypeNotationSignature ...
 	TypeNotationSignature = "signature.notation"
 
