@@ -341,11 +341,14 @@ func (a *ArtifactEventHandler) onDelete(ctx context.Context, event *event.Artifa
 			unrefDigests = append(unrefDigests, digest)
 		}
 	}
-	// clean up the scan executions of this artifact and it's references by id
-	log.Debugf("delete the associated scan executions of artifacts %v as the artifacts have been deleted", ids)
+	// clean up the scan and SBOM executions of this artifact and it's references by id
+	log.Debugf("delete the associated scan and SBOM executions of artifacts %v as the artifacts have been deleted", ids)
 	for _, id := range ids {
 		if err := execMgr.DeleteByVendor(ctx, job.ImageScanJobVendorType, id); err != nil {
 			log.Errorf("failed to delete scan executions of artifact %d, error: %v", id, err)
+		}
+		if err := execMgr.DeleteByVendor(ctx, job.SBOMJobVendorType, id); err != nil {
+			log.Errorf("failed to delete SBOM executions of artifact %d, error: %v", id, err)
 		}
 	}
 
