@@ -102,9 +102,18 @@ Retry Action Keyword
 
 Retry Action Keyword And No Output
     [Arguments]  ${keyword}  @{param}
+    ${failed}=  Set Variable  ${true}
     ${prev_lvl}  Set Log Level  NONE
-    Retry Keyword N Times When Error  4  ${keyword}  @{param}
-    ${prev_lvl}  Set Log Level  ${prev_lvl}
+    TRY
+        Retry Keyword N Times When Error  4  ${keyword}  @{param}
+        ${failed}=  Set Variable  ${false}
+    FINALLY
+        Set Log Level  ${prev_lvl}
+        IF  ${failed}
+            # Capture again so the screenshot link is logged after restoring the log level.
+            Run Keyword And Ignore Error  Capture Page Screenshot
+        END
+    END
 
 Retry Wait Element
     [Arguments]  ${element_xpath}
