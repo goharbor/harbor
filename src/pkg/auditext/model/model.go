@@ -70,6 +70,9 @@ var EventTypes = []string{
 	"update_role",
 	"create_tag",
 	"delete_tag",
+	"create_scan_policy",
+	"update_scan_policy",
+	"delete_scan_policy",
 }
 
 // OtherEventTypes defines the types of other audit log event types excludes previous EventTypes: create_artifact, delete_artifact, pull_artifact
