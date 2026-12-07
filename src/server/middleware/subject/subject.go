@@ -43,14 +43,15 @@ var (
 
 	// cosign media type  in config layer, which would support in oci-spec1.1
 	mediaTypeCosignConfig = "application/vnd.dev.cosign.artifact.sig.v1+json"
-	// cosign media type in artifact type (New Format)
-	mediaTypeCosignArtifactType = "application/vnd.dev.sigstore.bundle.v0.3+json"
-	// annotation on a Sigstore bundle manifest carrying the predicate type,
-	// which is how cosign tells signatures from attestations
-	cosignBundlePredicateTypeAnnotation = "dev.sigstore.bundle.predicateType"
+	// media type in artifact type (New Format) of a Sigstore bundle, which
+	// carries both cosign signatures and attestations
+	mediaTypeSigstoreBundle = "application/vnd.dev.sigstore.bundle.v0.3+json"
+	// optional annotation on a Sigstore bundle manifest naming the in-toto
+	// predicate in its DSSE envelope
+	sigstoreBundlePredicateTypeAnnotation = "dev.sigstore.bundle.predicateType"
 	// predicate type of a cosign signature bundle; attestations use other
 	// predicate types such as https://slsa.dev/provenance/v1
-	cosignBundleSignaturePredicateType = "https://sigstore.dev/cosign/sign/v1"
+	cosignSignPredicateType = "https://sigstore.dev/cosign/sign/v1"
 
 	// annotation of nydus image
 	layerAnnotationNydusBootstrap = "containerd.io/snapshot/nydus-bootstrap"
@@ -232,12 +233,12 @@ func accessoryTypeFor(mf *ocispec.Manifest) string {
 		return model.TypeNotationSignature
 	case mediaTypeCosignConfig:
 		return model.TypeCosignSignature
-	case mediaTypeCosignArtifactType:
+	case mediaTypeSigstoreBundle:
 		// Cosign v3 stores signatures and attestations as Sigstore bundles with
 		// the same artifact type, so the predicate type tells them apart, as it
 		// does in cosign itself. An attestation must not satisfy a signature
 		// policy, but it keeps the pull exemption signatures get.
-		if mf.Annotations[cosignBundlePredicateTypeAnnotation] == cosignBundleSignaturePredicateType {
+		if mf.Annotations[sigstoreBundlePredicateTypeAnnotation] == cosignSignPredicateType {
 			return model.TypeCosignSignature
 		}
 		return model.TypeSigstoreAttestation

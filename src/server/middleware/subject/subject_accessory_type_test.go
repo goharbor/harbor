@@ -13,11 +13,11 @@ import (
 func TestAccessoryTypeFor(t *testing.T) {
 	bundle := func(predicateType string) *ocispec.Manifest {
 		mf := &ocispec.Manifest{
-			ArtifactType: mediaTypeCosignArtifactType,
+			ArtifactType: mediaTypeSigstoreBundle,
 			Config:       ocispec.Descriptor{MediaType: ocispec.MediaTypeEmptyJSON},
 		}
 		if predicateType != "" {
-			mf.Annotations = map[string]string{cosignBundlePredicateTypeAnnotation: predicateType}
+			mf.Annotations = map[string]string{sigstoreBundlePredicateTypeAnnotation: predicateType}
 		}
 		return mf
 	}
@@ -29,7 +29,7 @@ func TestAccessoryTypeFor(t *testing.T) {
 	}{
 		{
 			name:     "cosign v3 signature bundle",
-			manifest: bundle(cosignBundleSignaturePredicateType),
+			manifest: bundle(cosignSignPredicateType),
 			want:     accessorymodel.TypeCosignSignature,
 		},
 		{
