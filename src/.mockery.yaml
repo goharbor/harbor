@@ -554,6 +554,11 @@ packages:
       Manager:
         config:
           dir: testing/pkg/tag
+  github.com/goharbor/harbor/src/pkg/scan/policy:
+    interfaces:
+      Manager:
+        config:
+          dir: testing/pkg/scan/policy
   github.com/goharbor/harbor/src/pkg/p2p/preheat/policy:
     interfaces:
       Manager:
