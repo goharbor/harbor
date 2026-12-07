@@ -215,7 +215,6 @@ func Middleware() func(http.Handler) http.Handler {
 	})
 }
 
-// isNydusImage checks if the image is a nydus image.
 // accessoryTypeFor returns the accessory type of an artifact from its manifest,
 // defaulting to a plain subject accessory.
 func accessoryTypeFor(mf *ocispec.Manifest) string {
@@ -241,13 +240,14 @@ func accessoryTypeFor(mf *ocispec.Manifest) string {
 		if mf.Annotations[cosignBundlePredicateTypeAnnotation] == cosignBundleSignaturePredicateType {
 			return model.TypeCosignSignature
 		}
-		return model.TypeCosignAttestation
+		return model.TypeSigstoreAttestation
 	case mediaTypeHarborSBOM:
 		return model.TypeHarborSBOM
 	}
 	return model.TypeSubject
 }
 
+// isNydusImage checks if the image is a nydus image.
 func isNydusImage(manifest *ocispec.Manifest) bool {
 	layers := manifest.Layers
 	if len(layers) != 0 {

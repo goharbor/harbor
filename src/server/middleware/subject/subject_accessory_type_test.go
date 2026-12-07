@@ -35,12 +35,12 @@ func TestAccessoryTypeFor(t *testing.T) {
 		{
 			name:     "cosign v3 SLSA attestation bundle is not a signature",
 			manifest: bundle("https://slsa.dev/provenance/v1"),
-			want:     accessorymodel.TypeCosignAttestation,
+			want:     accessorymodel.TypeSigstoreAttestation,
 		},
 		{
 			name:     "bundle without the predicate type annotation is not a signature",
 			manifest: bundle(""),
-			want:     accessorymodel.TypeCosignAttestation,
+			want:     accessorymodel.TypeSigstoreAttestation,
 		},
 		{
 			name: "cosign v2 config is a signature",

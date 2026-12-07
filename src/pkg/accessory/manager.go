@@ -30,10 +30,11 @@ var (
 
 	// icon digests for each known type
 	defaultIcons = map[string]string{
-		model.TypeCosignSignature:   icon.DigestOfIconAccCosign,
-		model.TypeNotationSignature: icon.DigestOfIconAccNotation,
-		model.TypeNydusAccelerator:  icon.DigestOfIconAccNydus,
-		model.TypeHarborSBOM:        icon.DigestOfIconAccSBOM,
+		model.TypeCosignSignature:     icon.DigestOfIconAccCosign,
+		model.TypeSigstoreAttestation: icon.DigestOfIconAccCosign,
+		model.TypeNotationSignature:   icon.DigestOfIconAccNotation,
+		model.TypeNydusAccelerator:    icon.DigestOfIconAccNydus,
+		model.TypeHarborSBOM:          icon.DigestOfIconAccSBOM,
 	}
 )
 

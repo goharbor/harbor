@@ -238,6 +238,28 @@ func (c *controllerTestSuite) TestPopulateInheritedAccessoriesOwnSignature() {
 	c.accMgr.AssertNotCalled(c.T(), "List", mock.Anything, subjectArtifactID(int64(10)))
 }
 
+func (c *controllerTestSuite) TestPopulateInheritedAccessoriesOwnAttestation() {
+	c.artMgr.On("ListReferences", mock.Anything, mock.Anything).Return([]*artifact.Reference{
+		{ParentID: 10, ChildID: 1},
+	}, nil)
+	parentSig := cosignAcc(1, 100, "sha256:parent")
+	c.accMgr.On("List", mock.Anything, subjectArtifactID(int64(10))).
+		Return([]accessorymodel.Accessory{parentSig}, nil)
+
+	// an attestation is not a signature, so it does not make the artifact signed in its
+	// own right and the parent's signature is still inherited
+	art := &Artifact{
+		Artifact: artifact.Artifact{ID: 1},
+		Accessories: []accessorymodel.Accessory{
+			accOfType(2, 100, "sha256:child", accessorymodel.TypeSigstoreAttestation),
+		},
+	}
+	c.ctl.populateInheritedAccessories(nil, art)
+
+	c.Require().Len(art.InheritedAccessories, 1)
+	c.Equal(parentSig, art.InheritedAccessories[0])
+}
+
 func (c *controllerTestSuite) TestPopulateInheritedAccessoriesNotationFromParent() {
 	c.artMgr.On("ListReferences", mock.Anything, mock.Anything).Return([]*artifact.Reference{
 		{ParentID: 10, ChildID: 1},
