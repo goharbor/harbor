@@ -325,6 +325,62 @@ func (suite *ContentTrustMiddlewareTestSuite) TestCosignSignaturePulling() {
 	suite.Equal(rr.Code, http.StatusOK)
 }
 
+// A Sigstore attestation is not a signature: an image whose only accessory is an
+// attestation must still be blocked by the cosign content-trust policy, while the
+// attestation artifact itself keeps its own pull exemption (see util.SkipPolicyChecking).
+func (suite *ContentTrustMiddlewareTestSuite) TestAttestationOnlyIsNotSigned() {
+	tests := []struct {
+		name          string
+		accessoryType string
+		wantCode      int
+	}{
+		{
+			name:          "sigstore attestation alone is blocked",
+			accessoryType: accessorymodel.TypeSigstoreAttestation,
+			wantCode:      http.StatusPreconditionFailed,
+		},
+		{
+			name:          "cosign signature alone passes",
+			accessoryType: accessorymodel.TypeCosignSignature,
+			wantCode:      http.StatusOK,
+		},
+	}
+
+	for _, tt := range tests {
+		suite.Run(tt.name, func() {
+			// Fresh mocks per case so the two expectations cannot leak into each other.
+			artifactController := &artifacttesting.Controller{}
+			projectController := &projecttesting.Controller{}
+			accessMgr := &accessorytesting.Manager{}
+			artifact.Ctl = artifactController
+			project.Ctl = projectController
+			accessory.Mgr = accessMgr
+
+			acc := &basemodel.Default{
+				Data: accessorymodel.AccessoryData{
+					ID:                1,
+					ArtifactID:        2,
+					SubArtifactDigest: suite.artifact.Digest,
+					Type:              tt.accessoryType,
+				},
+			}
+			// The image carries the accessory as its subject; the image's own ID is not
+			// an accessory, so the per-artifact skip lookup (ArtifactID == image ID)
+			// returns nothing and the signature check below runs.
+			suite.artifact.Accessories = []accessorymodel.Accessory{acc}
+			mock.OnAnything(artifactController, "GetByReference").Return(suite.artifact, nil)
+			mock.OnAnything(projectController, "GetByName").Return(suite.project, nil)
+			mock.OnAnything(accessMgr, "List").Return([]accessorymodel.Accessory{}, nil)
+
+			req := suite.makeRequest()
+			rr := httptest.NewRecorder()
+
+			ContentTrust()(suite.next).ServeHTTP(rr, req)
+			suite.Equal(tt.wantCode, rr.Code)
+		})
+	}
+}
+
 // notation signature checking when policy checker is enabled.
 func (suite *ContentTrustMiddlewareTestSuite) TestNotationSignaturePulling() {
 	mock.OnAnything(suite.artifactController, "GetByReference").Return(suite.artifact, nil)
