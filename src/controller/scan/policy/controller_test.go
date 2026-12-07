@@ -40,6 +40,7 @@ import (
 	"github.com/goharbor/harbor/src/pkg/task"
 	htesting "github.com/goharbor/harbor/src/testing"
 	scantesting "github.com/goharbor/harbor/src/testing/controller/scan"
+	policyctltesting "github.com/goharbor/harbor/src/testing/controller/scan/policy"
 	"github.com/goharbor/harbor/src/testing/mock"
 	labeltesting "github.com/goharbor/harbor/src/testing/pkg/label"
 	projecttesting "github.com/goharbor/harbor/src/testing/pkg/project"
@@ -50,7 +51,10 @@ import (
 	tasktesting "github.com/goharbor/harbor/src/testing/pkg/task"
 )
 
-var _ scanpolicy.Manager = &policytesting.Manager{}
+var (
+	_ scanpolicy.Manager = &policytesting.Manager{}
+	_ Controller         = &policyctltesting.Controller{}
+)
 
 const cron = "0 0 2 * * *"
 

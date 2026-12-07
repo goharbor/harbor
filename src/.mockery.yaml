@@ -48,6 +48,11 @@ packages:
       Checker:
         config:
           dir: testing/controller/scan
+  github.com/goharbor/harbor/src/controller/scan/policy:
+    interfaces:
+      Controller:
+        config:
+          dir: testing/controller/scan/policy
   github.com/goharbor/harbor/src/controller/scanner:
     interfaces:
       Controller:
