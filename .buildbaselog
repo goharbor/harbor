@@ -8,6 +8,9 @@
 *   Add date here... Add signature here...
 -   Add your reason here...
 
+*   Dec 08 2026 <vb@container-registry.com>
+-   Refresh base image to pick up ca-certificates 20261020-1
+
 *   Oct 09 2026 <yan-yw.wang@broadcom.com>
 -   Refresh base image, pin photon:5.0-20260214 and bump go to 1.26.9
 
