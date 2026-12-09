@@ -1,0 +1,41 @@
+{
+  "name": "harbor",
+  "version": "0.1.0",
+  "description": "Skills for building Harbor from source, extending its REST API, working on the portal, and contributing with DCO-signed commits.",
+  "author": {
+    "name": "Harbor",
+    "email": "harbor-dev@lists.cncf.io",
+    "url": "https://goharbor.io"
+  },
+  "homepage": "https://goharbor.io",
+  "repository": "https://github.com/goharbor/harbor",
+  "license": "Apache-2.0",
+  "keywords": [
+    "harbor",
+    "registry",
+    "containers",
+    "oci",
+    "cncf",
+    "golang",
+    "swagger",
+    "angular",
+    "agent-skills"
+  ],
+  "skills": "./skills/",
+  "interface": {
+    "displayName": "Harbor",
+    "shortDescription": "Build, operate, and contribute to Harbor",
+    "longDescription": "Harbor is a CNCF cloud-native registry that stores, signs, and scans container images and Helm charts. These skills teach a coding agent to build and install Harbor from this repository with Make, change the v2.0 REST API through api/v2.0/swagger.yaml and make gen_apis, develop the Angular portal, and follow CONTRIBUTING.md (DCO sign-off, make go_check, incremental PRs). Prefer release installers from goharbor.io for production; use this checkout for development.",
+    "developerName": "Harbor",
+    "category": "Coding",
+    "websiteUrl": "https://goharbor.io",
+    "privacyPolicyUrl": "https://www.linuxfoundation.org/privacy",
+    "termsOfServiceUrl": "https://github.com/goharbor/harbor/blob/main/LICENSE",
+    "logo": "./.claude-plugin/logo.png",
+    "defaultPrompt": [
+      "Build and start Harbor from this checkout with make install.",
+      "Add a Harbor API endpoint: update swagger.yaml, run make gen_apis, implement the handler.",
+      "Run make go_check and prepare a DCO-signed contribution."
+    ]
+  }
+}

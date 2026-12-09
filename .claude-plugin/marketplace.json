@@ -1,0 +1,26 @@
+{
+  "name": "harbor",
+  "description": "Agent skills for contributing to and operating Harbor",
+  "owner": {
+    "name": "Harbor",
+    "email": "harbor-dev@lists.cncf.io"
+  },
+  "plugins": [
+    {
+      "name": "harbor",
+      "displayName": "Harbor",
+      "source": "./",
+      "description": "Skills for building Harbor from source, extending its REST API, working on the portal, and contributing with DCO-signed commits.",
+      "category": "development",
+      "keywords": [
+        "harbor",
+        "registry",
+        "containers",
+        "oci",
+        "cncf",
+        "golang",
+        "agent-skills"
+      ]
+    }
+  ]
+}
