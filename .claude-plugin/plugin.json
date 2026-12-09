@@ -18,5 +18,6 @@
     "cncf",
     "golang",
     "agent-skills"
-  ]
+  ],
+  "icon": "./.claude-plugin/logo.png"
 }

@@ -28,7 +28,7 @@
     "longDescription": "Harbor is a CNCF cloud-native registry that stores, signs, and scans container images and Helm charts. These skills teach a coding agent to build and install Harbor from this repository with Make, change the v2.0 REST API through api/v2.0/swagger.yaml and make gen_apis, develop the Angular portal, and follow CONTRIBUTING.md (DCO sign-off, make go_check, incremental PRs). Prefer release installers from goharbor.io for production; use this checkout for development.",
     "developerName": "Harbor",
     "category": "Coding",
-    "websiteUrl": "https://goharbor.io",
+    "websiteURL": "https://goharbor.io",
     "privacyPolicyUrl": "https://www.linuxfoundation.org/privacy",
     "termsOfServiceUrl": "https://github.com/goharbor/harbor/blob/main/LICENSE",
     "logo": "./.claude-plugin/logo.png",
