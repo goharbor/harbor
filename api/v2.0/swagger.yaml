@@ -9999,6 +9999,9 @@ definitions:
       scanner_skip_update_pulltime:
         $ref: '#/definitions/BoolConfigItem'
         description: Whether or not to skip update the pull time for scanner
+      pull_time_update_disable:
+        $ref: '#/definitions/BoolConfigItem'
+        description: Whether the pull time of artifacts is not updated when they are pulled
       scan_all_policy:
         type: object
         properties:
