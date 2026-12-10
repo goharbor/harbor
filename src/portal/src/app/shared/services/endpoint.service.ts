@@ -35,6 +35,7 @@ export const ADAPTERS_MAP = {
     'google-gcr': 'Google GCR',
     harbor: 'Harbor',
     'helm-hub': 'Helm Hub',
+    'helm-repo': 'Helm Chart Repository',
     'artifact-hub': 'Artifact Hub',
     'huawei-SWR': 'Huawei SWR',
     'jfrog-artifactory': 'JFrog Artifactory',
