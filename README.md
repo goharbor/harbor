@@ -131,6 +131,26 @@ This project uses open source components which have additional licensing terms. 
 
 * Photon OS 1.0: [docker image](https://hub.docker.com/_/photon/), [license](https://github.com/vmware/photon/blob/master/COPYING)
 
+## Agent skills
+
+This repository includes an agent-skills marketplace so coding agents can learn Harbor's build, API, portal, and contribution workflows from the same checkout.
+
+Primary catalog: [`.agents/plugins/marketplace.json`](.agents/plugins/marketplace.json). Skills live under [`skills/`](skills/).
+
+```sh
+# Agents that read .agents/plugins/marketplace.json
+# Add this repository as a marketplace, then install harbor@harbor
+
+# Codex
+codex plugin marketplace add goharbor/harbor
+codex plugin add harbor@harbor
+
+# Claude Code
+claude plugin marketplace add goharbor/harbor
+claude plugin install harbor@harbor
+```
+
+You can also copy individual `skills/*/SKILL.md` files into your agent's skills directory.
 
 ## Fossa Status
 
