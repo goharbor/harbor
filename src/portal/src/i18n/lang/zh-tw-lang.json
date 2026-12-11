@@ -1247,7 +1247,6 @@
         "MSG_SCHEDULE_RESET": "垃圾回收排程已重設。",
         "PARAMETERS": "參數",
         "DELETE_UNTAGGED": "允許對未標記的 Artifact 進行垃圾回收",
-        "DELETE_TAG": "允許垃圾回收從後端儲存中移除標籤檔案",
         "EXPLAIN": "垃圾回收是一項計算密集的操作，可能會影響 Registry 的效能。",
         "EXPLAIN_TIME_WINDOW": "過去 2 小時（預設時間）內上傳的 Artifact 將被排除在垃圾回收之外。",
         "DRY_RUN_SUCCESS": "已成功觸發模擬執行。",
