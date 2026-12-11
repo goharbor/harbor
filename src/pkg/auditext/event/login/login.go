@@ -45,7 +45,6 @@ const (
 	logoutSuffix = "log_out"
 )
 
-
 type loginResolver struct {
 }
 
