@@ -35,6 +35,9 @@ type DAO interface {
 	Count(ctx context.Context, query *q.Query) (total int64, err error)
 	// List tags according to the query
 	List(ctx context.Context, query *q.Query) (tags []*tag.Tag, err error)
+	// ListNames returns the tag names of the repository in byte order, only the names after "last"
+	// when "last" isn't empty, and at most "limit" names when "limit" is positive
+	ListNames(ctx context.Context, repositoryID int64, last string, limit int) (names []string, err error)
 	// Get the tag specified by ID
 	Get(ctx context.Context, id int64) (tag *tag.Tag, err error)
 	// Create the tag
@@ -71,6 +74,31 @@ func (d *dao) List(ctx context.Context, query *q.Query) ([]*tag.Tag, error) {
 		return nil, err
 	}
 	return tags, nil
+}
+
+func (d *dao) ListNames(ctx context.Context, repositoryID int64, last string, limit int) ([]string, error) {
+	ormer, err := orm.FromContext(ctx)
+	if err != nil {
+		return nil, err
+	}
+	// COLLATE "C" orders and compares by bytes, as Go does, whatever the collation of the database is.
+	// The "last" of a client comes from a page in byte order, so another order skips or repeats names
+	sql := `SELECT name FROM tag WHERE repository_id = ?`
+	params := []any{repositoryID}
+	if last != "" {
+		sql += ` AND name COLLATE "C" > ?`
+		params = append(params, last)
+	}
+	sql += ` ORDER BY name COLLATE "C"`
+	if limit > 0 {
+		sql += ` LIMIT ?`
+		params = append(params, limit)
+	}
+	names := []string{}
+	if _, err = ormer.Raw(sql, params...).QueryRows(&names); err != nil {
+		return nil, err
+	}
+	return names, nil
 }
 func (d *dao) Get(ctx context.Context, id int64) (*tag.Tag, error) {
 	tag := &tag.Tag{

@@ -33,6 +33,9 @@ type Manager interface {
 	Count(ctx context.Context, query *q.Query) (total int64, err error)
 	// List tags according to the query
 	List(ctx context.Context, query *q.Query) (tags []*tag.Tag, err error)
+	// ListNames returns the tag names of the repository in byte order, only the names after "last"
+	// when "last" isn't empty, and at most "limit" names when "limit" is positive
+	ListNames(ctx context.Context, repositoryID int64, last string, limit int) (names []string, err error)
 	// Get the tag specified by ID
 	Get(ctx context.Context, id int64) (tag *tag.Tag, err error)
 	// Create the tag and returns the ID
@@ -62,6 +65,10 @@ func (m *manager) Count(ctx context.Context, query *q.Query) (int64, error) {
 
 func (m *manager) List(ctx context.Context, query *q.Query) ([]*tag.Tag, error) {
 	return m.dao.List(ctx, query)
+}
+
+func (m *manager) ListNames(ctx context.Context, repositoryID int64, last string, limit int) ([]string, error) {
+	return m.dao.ListNames(ctx, repositoryID, last, limit)
 }
 
 func (m *manager) Get(ctx context.Context, id int64) (*tag.Tag, error) {
