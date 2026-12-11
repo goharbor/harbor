@@ -38,7 +38,7 @@ import (
 	model_tag "github.com/goharbor/harbor/src/pkg/tag/model/tag"
 )
 
-const (
+var (
 	// wait more time than manifest (maxManifestWait) because manifest list depends on manifest ready
 	maxManifestListWait = 20
 	maxManifestWait     = 10
@@ -97,21 +97,38 @@ func ControllerInstance() Controller {
 	return ctl
 }
 
-func (c *controller) EnsureTag(ctx context.Context, art lib.ArtifactInfo, tagName string) error {
-	// search the digest in cache and query with trimmed digest
-	var trimmedDigest string
-	err := c.cache.Fetch(ctx, TrimmedManifestlist+art.Digest, &trimmedDigest)
-	if errors.Is(err, cache.ErrNotFound) { // nolint:revive
-		// skip to update digest, continue
-	} else if err != nil {
-		// for other error, return
-		return err
-	} else {
-		// found in redis, update the digest
-		art.Digest = trimmedDigest
-		log.Debugf("Found trimmed digest: %v", trimmedDigest)
-	}
+// lookupArtifactForTag finds the local artifact that a tag should attach to.
+// The original upstream digest takes priority over any trimmed-digest mapping.
+func (c *controller) lookupArtifactForTag(ctx context.Context, art lib.ArtifactInfo) (*artifact.Artifact, error) {
 	a, err := c.local.GetManifest(ctx, art)
+	if err != nil {
+		return nil, err
+	}
+	if a != nil {
+		return a, nil
+	}
+	if c.cache == nil {
+		return nil, nil
+	}
+	// Fall back to the trimmed digest mapping while the original index is not stored yet.
+	var trimmedDigest string
+	err = c.cache.Fetch(ctx, TrimmedManifestlist+art.Digest, &trimmedDigest)
+	if errors.Is(err, cache.ErrNotFound) { // nolint:revive
+		return nil, nil
+	}
+	if err != nil {
+		return nil, err
+	}
+	if len(trimmedDigest) == 0 {
+		return nil, nil
+	}
+	art.Digest = trimmedDigest
+	log.Debugf("Found trimmed digest: %v", trimmedDigest)
+	return c.local.GetManifest(ctx, art)
+}
+
+func (c *controller) EnsureTag(ctx context.Context, art lib.ArtifactInfo, tagName string) error {
+	a, err := c.lookupArtifactForTag(ctx, art)
 	if err != nil {
 		return err
 	}

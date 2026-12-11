@@ -27,7 +27,8 @@ import (
 	"github.com/goharbor/harbor/src/controller/artifact"
 	"github.com/goharbor/harbor/src/controller/blob"
 	"github.com/goharbor/harbor/src/lib"
-	_ "github.com/goharbor/harbor/src/lib/cache"
+	libCache "github.com/goharbor/harbor/src/lib/cache"
+	cacheMemory "github.com/goharbor/harbor/src/lib/cache/memory"
 	"github.com/goharbor/harbor/src/lib/errors"
 	proModels "github.com/goharbor/harbor/src/pkg/project/models"
 	testproxy "github.com/goharbor/harbor/src/testing/controller/proxy"
@@ -200,6 +201,49 @@ func (p *proxyControllerTestSuite) TestUseLocalBlob_False() {
 	p.local.On("BlobExist", mock.Anything, mock.Anything).Return(false, nil)
 	result := p.ctr.UseLocalBlob(ctx, art)
 	p.Assert().False(result)
+}
+
+func (p *proxyControllerTestSuite) TestLookupArtifactForTag_PrefersOriginal() {
+	ctx := context.Background()
+	origin := "sha256:aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"
+	trimmed := "sha256:bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb"
+	art := lib.ArtifactInfo{Repository: "library/hello-world", Digest: origin}
+	originalArt := &artifact.Artifact{}
+	originalArt.Digest = origin
+
+	mem, err := cacheMemory.New(libCache.Options{Codec: libCache.DefaultCodec()})
+	p.Require().NoError(err)
+	p.Require().NoError(mem.Save(ctx, TrimmedManifestlist+origin, trimmed))
+	ctr := p.ctr.(*controller)
+	ctr.cache = mem
+
+	p.local.On("GetManifest", ctx, art).Return(originalArt, nil)
+
+	got, err := ctr.lookupArtifactForTag(ctx, art)
+	p.Require().NoError(err)
+	p.Equal(originalArt, got)
+}
+
+func (p *proxyControllerTestSuite) TestLookupArtifactForTag_FallsBackToTrimmed() {
+	ctx := context.Background()
+	origin := "sha256:aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"
+	trimmed := "sha256:bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb"
+	art := lib.ArtifactInfo{Repository: "library/hello-world", Digest: origin}
+	trimmedArt := &artifact.Artifact{}
+	trimmedArt.Digest = trimmed
+
+	mem, err := cacheMemory.New(libCache.Options{Codec: libCache.DefaultCodec()})
+	p.Require().NoError(err)
+	p.Require().NoError(mem.Save(ctx, TrimmedManifestlist+origin, trimmed))
+	ctr := p.ctr.(*controller)
+	ctr.cache = mem
+
+	p.local.On("GetManifest", ctx, art).Return(nil, nil)
+	p.local.On("GetManifest", ctx, lib.ArtifactInfo{Repository: art.Repository, Digest: trimmed}).Return(trimmedArt, nil)
+
+	got, err := ctr.lookupArtifactForTag(ctx, art)
+	p.Require().NoError(err)
+	p.Equal(trimmedArt, got)
 }
 
 func TestProxyControllerTestSuite(t *testing.T) {
