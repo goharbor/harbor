@@ -45,6 +45,8 @@ const (
 	logoutSuffix = "log_out"
 )
 
+var payloadRe = regexp.MustCompile(payloadPattern)
+
 type loginResolver struct {
 }
 
