@@ -1,6 +1,7 @@
 FROM goharbor/photon:5.0
 
-RUN tdnf install -y cronie rsyslog logrotate shadow tar gzip sudo >> /dev/null\
+# toybox provides a non-PAM su applet used by the logrotate cron job.
+RUN tdnf install -y cronie rsyslog logrotate shadow tar gzip toybox >> /dev/null\
     && mkdir /var/spool/rsyslog \
     && groupadd -r -g 10000 syslog && useradd --no-log-init -r -g 10000 -u 10000 syslog \
     && tdnf clean all \
