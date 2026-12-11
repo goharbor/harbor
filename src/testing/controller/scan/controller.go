@@ -13,6 +13,8 @@ import (
 
 	models "github.com/goharbor/harbor/src/pkg/allowlist/models"
 
+	q "github.com/goharbor/harbor/src/lib/q"
+
 	scan "github.com/goharbor/harbor/src/pkg/scan/dao/scan"
 )
 
@@ -141,6 +143,24 @@ func (_m *Controller) GetVulnerable(ctx context.Context, _a1 *artifact.Artifact,
 	return r0, r1
 }
 
+// IsSubmitting provides a mock function with given fields: ctx, executionID
+func (_m *Controller) IsSubmitting(ctx context.Context, executionID int64) bool {
+	ret := _m.Called(ctx, executionID)
+
+	if len(ret) == 0 {
+		panic("no return value specified for IsSubmitting")
+	}
+
+	var r0 bool
+	if rf, ok := ret.Get(0).(func(context.Context, int64) bool); ok {
+		r0 = rf(ctx, executionID)
+	} else {
+		r0 = ret.Get(0).(bool)
+	}
+
+	return r0
+}
+
 // Scan provides a mock function with given fields: ctx, _a1, options
 func (_m *Controller) Scan(ctx context.Context, _a1 *artifact.Artifact, options ...controllerscan.Option) error {
 	_va := make([]interface{}, len(options))
@@ -187,6 +207,34 @@ func (_m *Controller) ScanAll(ctx context.Context, trigger string, async bool) (
 
 	if rf, ok := ret.Get(1).(func(context.Context, string, bool) error); ok {
 		r1 = rf(ctx, trigger, async)
+	} else {
+		r1 = ret.Error(1)
+	}
+
+	return r0, r1
+}
+
+// ScanArtifacts provides a mock function with given fields: ctx, vendorType, vendorID, trigger, query, match, extra
+func (_m *Controller) ScanArtifacts(ctx context.Context, vendorType string, vendorID int64, trigger string, query *q.Query, match controllerscan.ArtifactMatcher, extra map[string]interface{}) (int64, error) {
+	ret := _m.Called(ctx, vendorType, vendorID, trigger, query, match, extra)
+
+	if len(ret) == 0 {
+		panic("no return value specified for ScanArtifacts")
+	}
+
+	var r0 int64
+	var r1 error
+	if rf, ok := ret.Get(0).(func(context.Context, string, int64, string, *q.Query, controllerscan.ArtifactMatcher, map[string]interface{}) (int64, error)); ok {
+		return rf(ctx, vendorType, vendorID, trigger, query, match, extra)
+	}
+	if rf, ok := ret.Get(0).(func(context.Context, string, int64, string, *q.Query, controllerscan.ArtifactMatcher, map[string]interface{}) int64); ok {
+		r0 = rf(ctx, vendorType, vendorID, trigger, query, match, extra)
+	} else {
+		r0 = ret.Get(0).(int64)
+	}
+
+	if rf, ok := ret.Get(1).(func(context.Context, string, int64, string, *q.Query, controllerscan.ArtifactMatcher, map[string]interface{}) error); ok {
+		r1 = rf(ctx, vendorType, vendorID, trigger, query, match, extra)
 	} else {
 		r1 = ret.Error(1)
 	}
