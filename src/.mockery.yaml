@@ -48,6 +48,11 @@ packages:
       Checker:
         config:
           dir: testing/controller/scan
+  github.com/goharbor/harbor/src/controller/scan/policy:
+    interfaces:
+      Controller:
+        config:
+          dir: testing/controller/scan/policy
   github.com/goharbor/harbor/src/controller/scanner:
     interfaces:
       Controller:
@@ -554,6 +559,11 @@ packages:
       Manager:
         config:
           dir: testing/pkg/tag
+  github.com/goharbor/harbor/src/pkg/scan/policy:
+    interfaces:
+      Manager:
+        config:
+          dir: testing/pkg/scan/policy
   github.com/goharbor/harbor/src/pkg/p2p/preheat/policy:
     interfaces:
       Manager:

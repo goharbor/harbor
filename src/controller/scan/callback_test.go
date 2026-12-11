@@ -53,12 +53,17 @@ type CallbackTestSuite struct {
 
 	taskMgr         *tasktesting.Manager
 	reportConverter *postprocessorstesting.NativeScanReportConverter
+
+	originalArtifactCtl artifact.Controller
 }
 
 func (suite *CallbackTestSuite) SetupSuite() {
 	suite.ctx = orm.NewContext(nil, &ormtesting.FakeOrmer{})
 	suite.artifactCtl = &artifacttesting.Controller{}
 	artifactCtl = suite.artifactCtl
+	// scan all lists the artifacts with the default artifact controller
+	suite.originalArtifactCtl = artifact.Ctl
+	artifact.Ctl = suite.artifactCtl
 
 	suite.execMgr = &tasktesting.ExecutionManager{}
 
@@ -80,6 +85,10 @@ func (suite *CallbackTestSuite) SetupSuite() {
 		reportConverter: suite.reportConverter,
 	}
 	scanCtl = suite.scanCtl
+}
+
+func (suite *CallbackTestSuite) TearDownSuite() {
+	artifact.Ctl = suite.originalArtifactCtl
 }
 
 func (suite *CallbackTestSuite) TestScanTaskStatusChange() {
@@ -167,6 +176,28 @@ func (suite *CallbackTestSuite) TestScanAllCallback() {
 
 		suite.NoError(scanAllCallback(suite.ctx, ""))
 	}
+}
+
+func (suite *CallbackTestSuite) TestKeepRunError() {
+	original := execMgr
+	execMgr = suite.execMgr
+	defer func() { execMgr = original }()
+
+	ended := &task.Execution{ID: 11, ExtraAttrs: map[string]any{"summary": map[string]any{
+		"total_count": float64(120), "submit_count": float64(100), "error": "failed to list artifacts: db error",
+	}}}
+	suite.execMgr.On("Get", mock.Anything, int64(11)).Return(ended, nil).Once()
+	suite.execMgr.On("MarkError", mock.Anything, int64(11),
+		"120 artifact(s) found, 100 scan job(s) submitted, but the run ended early: failed to list artifacts: db error").Return(nil).Once()
+	suite.NoError(keepRunError(suite.ctx, 11, job.SuccessStatus.String()))
+
+	complete := &task.Execution{ID: 12, ExtraAttrs: map[string]any{"summary": map[string]any{"total_count": float64(1)}}}
+	suite.execMgr.On("Get", mock.Anything, int64(12)).Return(complete, nil).Once()
+	suite.NoError(keepRunError(suite.ctx, 12, job.SuccessStatus.String()))
+
+	// a stopped or failed run keeps its status
+	suite.NoError(keepRunError(suite.ctx, 11, job.StoppedStatus.String()))
+	suite.execMgr.AssertExpectations(suite.T())
 }
 
 func (suite *CallbackTestSuite) makeExtraAttrs(artifactID, robotID int64) map[string]any {
