@@ -11,17 +11,23 @@
 // WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
 // See the License for the specific language governing permissions and
 // limitations under the License.
-import { ComponentFixture, TestBed } from '@angular/core/testing';
+import {
+    ComponentFixture,
+    fakeAsync,
+    TestBed,
+    tick,
+} from '@angular/core/testing';
 import { NO_ERRORS_SCHEMA } from '@angular/core';
 import { SystemRobotAccountsComponent } from './system-robot-accounts.component';
 import { RobotService } from '../../../../../ng-swagger-gen/services/robot.service';
 import {
+    HttpErrorResponse,
     HttpHeaders,
     HttpResponse,
     provideHttpClient,
     withInterceptorsFromDi,
 } from '@angular/common/http';
-import { of, Subscription } from 'rxjs';
+import { of, throwError } from 'rxjs';
 import { delay } from 'rxjs/operators';
 import { Robot } from '../../../../../ng-swagger-gen/models/robot';
 import { Action, PermissionsKinds, Resource } from './system-robot-util';
@@ -37,6 +43,7 @@ import { provideHttpClientTesting } from '@angular/common/http/testing';
 import { RouterTestingModule } from '@angular/router/testing';
 import { BrowserAnimationsModule } from '@angular/platform-browser/animations';
 import { HarborDatetimePipe } from '../../../shared/pipes/harbor-datetime.pipe';
+import { FilterComponent } from '../../../shared/components/filter/filter.component';
 
 describe('SystemRobotAccountsComponent', () => {
     let component: SystemRobotAccountsComponent;
@@ -141,10 +148,15 @@ describe('SystemRobotAccountsComponent', () => {
     const fakedMessageHandlerService = {
         showSuccess() {},
         error() {},
+        handleError() {},
     };
     beforeEach(async () => {
         await TestBed.configureTestingModule({
-            declarations: [SystemRobotAccountsComponent, HarborDatetimePipe],
+            declarations: [
+                SystemRobotAccountsComponent,
+                HarborDatetimePipe,
+                FilterComponent,
+            ],
             schemas: [NO_ERRORS_SCHEMA],
             imports: [
                 TranslateModule.forRoot(),
@@ -172,7 +184,6 @@ describe('SystemRobotAccountsComponent', () => {
     beforeEach(() => {
         fixture = TestBed.createComponent(SystemRobotAccountsComponent);
         component = fixture.componentInstance;
-        component.searchSub = new Subscription();
         fixture.detectChanges();
     });
 
@@ -185,4 +196,43 @@ describe('SystemRobotAccountsComponent', () => {
         const rows = fixture.nativeElement.querySelectorAll('clr-dg-row');
         expect(rows.length).toEqual(3);
     });
+    it('should continue searching after an HTTP error', fakeAsync(() => {
+        const robotService = TestBed.inject(RobotService);
+        const msgHandler = TestBed.inject(MessageHandlerService);
+        const handleErrorSpy = spyOn(msgHandler, 'handleError');
+        const listSpy = spyOn(robotService, 'ListRobotResponse').and.callFake(
+            (params: RobotService.ListRobotParams) => {
+                if (params?.q?.includes('fail')) {
+                    return throwError(
+                        () =>
+                            new HttpErrorResponse({
+                                status: 500,
+                                statusText: 'Internal Server Error',
+                            })
+                    );
+                }
+                return of(
+                    new HttpResponse<Array<Robot>>({
+                        headers: new HttpHeaders({ 'x-total-count': '1' }),
+                        body: [robot1],
+                    })
+                );
+            }
+        );
+
+        component.filterComponent.filterTerms.next('fail');
+        tick(500);
+        expect(handleErrorSpy).toHaveBeenCalledTimes(1);
+        expect(component.loading).toBeFalse();
+
+        component.filterComponent.filterTerms.next('recover');
+        tick(500);
+        expect(listSpy).toHaveBeenCalledWith(
+            jasmine.objectContaining({
+                q: encodeURIComponent('name=~recover'),
+            })
+        );
+        expect(component.total).toEqual(1);
+        expect(component.robots).toEqual([robot1]);
+    }));
 });

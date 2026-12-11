@@ -147,27 +147,32 @@ export class RobotAccountComponent implements OnInit, OnDestroy {
                             );
                         }
                         this.loading = true;
+                        // Handle the error inside the inner observable: letting it
+                        // reach the outer subscriber would complete searchSub, and
+                        // every later filter change would stop sending requests.
                         return this.robotService
                             .ListRobotResponse(queryParam)
                             .pipe(
                                 finalize(() => {
                                     this.loading = false;
+                                }),
+                                catchError(error => {
+                                    this.msgHandler.handleError(error);
+                                    return of(null);
                                 })
                             );
                     })
                 )
-                .subscribe(
-                    response => {
-                        this.total = Number.parseInt(
-                            response.headers.get('x-total-count'),
-                            10
-                        );
-                        this.robots = response.body as Robot[];
-                    },
-                    error => {
-                        this.msgHandler.handleError(error);
+                .subscribe(response => {
+                    if (!response) {
+                        return;
                     }
-                );
+                    this.total = Number.parseInt(
+                        response.headers.get('x-total-count'),
+                        10
+                    );
+                    this.robots = response.body as Robot[];
+                });
         }
         if (!this.subscription) {
             this.subscription =
