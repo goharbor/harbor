@@ -47,8 +47,8 @@ func TestFilterBuilder_And(t *testing.T) {
 		wantError error
 	}{
 		{name: `normal`, in: args{"(objectclass=groupOfNames)", "(cn=admin)"}, want: "(&(objectclass=groupOfNames)(cn=admin))", wantError: nil},
-		{name: `empty left`, in: args{"", "(cn=admin)"}, want: "(cn=admin))", wantError: nil},
-		{name: `empty right`, in: args{"(cn=admin)", ""}, want: "(cn=admin))", wantError: nil},
+		{name: `empty left`, in: args{"", "(cn=admin)"}, want: "(cn=admin)", wantError: nil},
+		{name: `empty right`, in: args{"(cn=admin)", ""}, want: "(cn=admin)", wantError: nil},
 		{name: `both empty`, in: args{"", ""}, want: "", wantError: nil},
 	}
 
@@ -64,7 +64,7 @@ func TestFilterBuilder_And(t *testing.T) {
 				t.Error(fbB)
 			}
 			got, err := fbA.And(fbB).String()
-			if got != tt.want && err != tt.wantError {
+			if got != tt.want || err != tt.wantError {
 				t.Errorf(`(%v) = %v; want "%v"`, tt.in, got, tt.want)
 			}
 
@@ -84,8 +84,8 @@ func TestFilterBuilder_Or(t *testing.T) {
 		wantError error
 	}{
 		{name: `normal`, in: args{"(objectclass=groupOfNames)", "(cn=admin)"}, want: "(|(objectclass=groupOfNames)(cn=admin))", wantError: nil},
-		{name: `empty left`, in: args{"", "(cn=admin)"}, want: "(cn=admin))", wantError: nil},
-		{name: `empty right`, in: args{"(cn=admin)", ""}, want: "(cn=admin))", wantError: nil},
+		{name: `empty left`, in: args{"", "(cn=admin)"}, want: "(cn=admin)", wantError: nil},
+		{name: `empty right`, in: args{"(cn=admin)", ""}, want: "(cn=admin)", wantError: nil},
 		{name: `both empty`, in: args{"", ""}, want: "", wantError: nil},
 	}
 
@@ -101,7 +101,7 @@ func TestFilterBuilder_Or(t *testing.T) {
 				t.Error(fbB)
 			}
 			got, err := fbA.Or(fbB).String()
-			if got != tt.want && err != tt.wantError {
+			if got != tt.want || err != tt.wantError {
 				t.Errorf(`(%v) = %v; want "%v"`, tt.in, got, tt.want)
 			}
 
