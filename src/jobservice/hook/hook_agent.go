@@ -98,6 +98,11 @@ func (ba *basicAgent) Trigger(evt *Event) error {
 	// Exponential backoff is used and the max elapsed time is 5m.
 	// If it is still failed to send hook event after all tries, the reaper may help to fix the inconsistent status.
 	if err := ba.client.SendEvent(evt); err != nil {
+		if isTaskGone(err) {
+			ba.abandon(evt)
+			return errors.Wrap(err, "trigger hook event error")
+		}
+
 		// Start retry at background.
 		go ba.retry(evt)
 
@@ -150,13 +155,32 @@ func (ba *basicAgent) retry(evt *Event) {
 			}
 		}
 
-		return ba.client.SendEvent(evt)
+		if err := ba.client.SendEvent(evt); err != nil {
+			if isTaskGone(err) {
+				return backoff.Permanent(err)
+			}
+			return err
+		}
+		return nil
 	}, bf, func(e error, d time.Duration) {
 		logger.Errorf("Retry: sending hook event error: %s, evt=%s->%s, duration=%v", e.Error(), evt.Message, evt.URL, d)
 	})
 
 	if err != nil {
+		if isTaskGone(err) {
+			ba.abandon(evt)
+			return
+		}
 		logger.Errorf("Retry: still failed after all retries: %s, evt=%s->%s", err.Error(), evt.Message, evt.URL)
+	}
+}
+
+// abandon gives up an event whose task no longer exists. The event is ACKed so
+// that the reaper does not fire it again.
+func (ba *basicAgent) abandon(evt *Event) {
+	logger.Warningf("Hook event is abandoned as its task no longer exists: %s->%s", evt.Message, evt.URL)
+	if err := ba.ack(evt); err != nil {
+		logger.Error(errors.Wrap(err, "hook event ack error"))
 	}
 }
 
