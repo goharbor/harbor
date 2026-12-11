@@ -16,8 +16,10 @@ package registry
 
 import (
 	"encoding/json"
+	"fmt"
 	"io"
 	"net/http"
+	"net/http/httptest"
 	"strconv"
 	"testing"
 
@@ -123,7 +125,7 @@ func (c *clientTestSuite) TestListTags() {
 			return
 		}
 
-		if r.URL.String() != "/v2/library/hello-world/tags/list?last=1.0" {
+		if r.URL.String() != "/v2/library/hello-world/tags/list?last=1.0&n=1000" {
 			w.WriteHeader(http.StatusBadRequest)
 			return
 		}
@@ -148,6 +150,134 @@ func (c *clientTestSuite) TestListTags() {
 	c.Require().Nil(err)
 	c.Len(repos, 2)
 	c.EqualValues([]string{"1.0", "2.0"}, repos)
+}
+
+// tagPager serves count tags named t00000.. in pages, mimicking ghcr.io: pages hold
+// defaultSize tags unless "n" asks for more (clamped to maxSize), and the next link
+// carries the requested "n" back. It records the "n" of every request.
+type tagPager struct {
+	count, defaultSize, maxSize int
+	rejectN                     bool // answer 400 to any request carrying n
+	failN                       int  // answer this status to any request carrying n
+	requests                    []string
+}
+
+func (p *tagPager) handler(w http.ResponseWriter, r *http.Request) {
+	q := r.URL.Query()
+	p.requests = append(p.requests, q.Get("n"))
+	if p.rejectN && q.Get("n") != "" && q.Get("n") != "0" {
+		w.WriteHeader(http.StatusBadRequest)
+		return
+	}
+	if p.failN != 0 && q.Get("n") != "" && q.Get("n") != "0" {
+		w.WriteHeader(p.failN)
+		return
+	}
+	size := p.defaultSize
+	if n, err := strconv.Atoi(q.Get("n")); err == nil && n > 0 {
+		size = min(n, p.maxSize)
+	}
+	start := 0
+	if last := q.Get("last"); last != "" {
+		start, _ = strconv.Atoi(last[1:])
+		start++
+	}
+	end := min(start+size, p.count)
+	var tgs []string
+	for i := start; i < end; i++ {
+		tgs = append(tgs, fmt.Sprintf("t%05d", i))
+	}
+	if end < p.count {
+		link := lib.Link{URL: fmt.Sprintf("/v2/library/big/tags/list?last=t%05d&n=%s", end-1, q.Get("n")), Rel: "next"}
+		w.Header().Set("Link", link.String())
+	}
+	_ = json.NewEncoder(w).Encode(map[string]any{"tags": tgs})
+}
+
+func (p *tagPager) serve() *httptest.Server {
+	return test.NewServer(&test.RequestHandlerMapping{Method: http.MethodGet, Pattern: "/v2/library/big/tags/list", Handler: p.handler})
+}
+
+func (c *clientTestSuite) TestListTagsResizesFollowUpPages() {
+	p := &tagPager{count: 27648, defaultSize: 100, maxSize: 1000}
+	server := p.serve()
+	defer server.Close()
+
+	tags, err := NewClient(server.URL, "", "", true).ListTags("library/big")
+	c.Require().Nil(err)
+	c.Len(tags, 27648)
+	c.Equal("t27647", tags[len(tags)-1])
+	// 1 default page of 100 + 28 pages of up to 1000 instead of 277 pages of 100
+	c.Len(p.requests, 29)
+	c.Equal("", p.requests[0], "first request must not carry n")
+	for _, n := range p.requests[1:] {
+		c.Equal("1000", n)
+	}
+}
+
+func (c *clientTestSuite) TestListTagsSingleResponseRegistry() {
+	// Docker Hub, distribution and Harbor return all tags when no n is given
+	p := &tagPager{count: 1437, defaultSize: 1 << 30, maxSize: 1 << 30}
+	server := p.serve()
+	defer server.Close()
+
+	tags, err := NewClient(server.URL, "", "", true).ListTags("library/big")
+	c.Require().Nil(err)
+	c.Len(tags, 1437)
+	c.Equal([]string{""}, p.requests)
+}
+
+func (c *clientTestSuite) TestListTagsFallsBackWhenPageSizeRejected() {
+	p := &tagPager{count: 250, defaultSize: 100, maxSize: 1000, rejectN: true}
+	server := p.serve()
+	defer server.Close()
+
+	tags, err := NewClient(server.URL, "", "", true).ListTags("library/big")
+	c.Require().Nil(err)
+	c.Len(tags, 250)
+	// default page, rejected resize, retried default link, then default pages only
+	c.Equal([]string{"", "1000", "", ""}, p.requests)
+}
+
+func (c *clientTestSuite) TestListTagsFallsBackOnServerErrors() {
+	for _, status := range []int{http.StatusUnprocessableEntity, http.StatusInternalServerError} {
+		p := &tagPager{count: 250, defaultSize: 100, maxSize: 1000, failN: status}
+		server := p.serve()
+
+		tags, err := NewClient(server.URL, "", "", true).ListTags("library/big")
+		server.Close()
+		c.Require().Nil(err, "status %d", status)
+		c.Len(tags, 250)
+		c.Equal([]string{"", "1000", "", ""}, p.requests, "status %d", status)
+	}
+}
+
+func (c *clientTestSuite) TestListTagsDoesNotRetryAuthOrRateLimitErrors() {
+	for _, status := range []int{http.StatusUnauthorized, http.StatusForbidden, http.StatusNotFound, http.StatusTooManyRequests} {
+		p := &tagPager{count: 250, defaultSize: 100, maxSize: 1000, failN: status}
+		server := p.serve()
+
+		_, err := NewClient(server.URL, "", "", true).ListTags("library/big")
+		server.Close()
+		c.Require().NotNil(err, "status %d", status)
+		// default page, failed resized page, no retry
+		c.Equal([]string{"", "1000"}, p.requests, "status %d", status)
+	}
+}
+
+func TestWithPageSize(t *testing.T) {
+	cases := map[string]string{
+		"http://r/v2/a/tags/list?last=x":         "http://r/v2/a/tags/list?last=x&n=1000",
+		"http://r/v2/a/tags/list?last=x&n=0":     "http://r/v2/a/tags/list?last=x&n=1000",
+		"http://r/v2/a/tags/list?last=x&n=100":   "http://r/v2/a/tags/list?last=x&n=1000",
+		"http://r/v2/a/tags/list?last=x&n=5000":  "http://r/v2/a/tags/list?last=x&n=5000",
+		"http://r/v2/a/tags/list?last=a%2Bb&n=1": "http://r/v2/a/tags/list?last=a%2Bb&n=1000",
+	}
+	for in, want := range cases {
+		if got := withPageSize(in, 1000); got != want {
+			t.Errorf("withPageSize(%q) = %q, want %q", in, got, want)
+		}
+	}
 }
 
 func (c *clientTestSuite) TestManifestExist() {

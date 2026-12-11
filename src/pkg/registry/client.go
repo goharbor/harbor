@@ -61,6 +61,10 @@ var (
 	}
 )
 
+// tagListPageSize is the page size requested from registries that paginate the
+// tag list. Registries clamp it to their own maximum (e.g. quay.io: 100).
+const tagListPageSize = 1000
+
 // Client defines the methods that a registry client should implements
 type Client interface {
 	// Ping the base API endpoint "/v2/"
@@ -202,9 +206,21 @@ func (c *client) catalog(url string) ([]string, string, error) {
 
 func (c *client) ListTags(repository string) ([]string, error) {
 	var tags []string
+	// The first request carries no "n", so registries that return all tags by
+	// default answer in one request. Once the registry paginates, ask for bigger pages.
 	url := buildTagListURL(c.url, repository)
+	resize, fellBack := false, false
 	for {
-		tgs, next, err := c.listTags(url)
+		reqURL := url
+		if resize {
+			reqURL = withPageSize(url, tagListPageSize)
+		}
+		tgs, next, err := c.listTags(reqURL)
+		if err != nil && resize && mayRejectPageSize(err) {
+			log.Debugf("failed to list tags of %s with page size %d, falling back to the registry default: %v", repository, tagListPageSize, err)
+			fellBack = true
+			tgs, next, err = c.listTags(url)
+		}
 		if err != nil {
 			return nil, err
 		}
@@ -218,6 +234,7 @@ func (c *client) ListTags(repository string) ([]string, error) {
 		if err != nil {
 			return nil, err
 		}
+		resize = !fellBack
 	}
 	return tags, nil
 }
@@ -780,6 +797,34 @@ func buildPingURL(endpoint string) string {
 
 func buildCatalogURL(endpoint string) string {
 	return fmt.Sprintf("%s/v2/_catalog?n=1000", endpoint)
+}
+
+// mayRejectPageSize reports whether err could be the registry rejecting the
+// requested page size, i.e. it is not an auth, not found or rate limit error.
+// Most registries clamp "n", but some reject it (e.g. distribution v3.1.0
+// with tags.maxtags set answers 400).
+func mayRejectPageSize(err error) bool {
+	switch errors.ErrCode(err) {
+	case errors.UnAuthorizedCode, errors.ForbiddenCode, errors.NotFoundCode, errors.RateLimitCode:
+		return false
+	}
+	return true
+}
+
+// withPageSize returns rawURL with its "n" query parameter set to size. rawURL is
+// returned unchanged if it cannot be parsed or already asks for at least size.
+func withPageSize(rawURL string, size int) string {
+	u, err := url.Parse(rawURL)
+	if err != nil {
+		return rawURL
+	}
+	q := u.Query()
+	if n, err := strconv.Atoi(q.Get("n")); err == nil && n >= size {
+		return rawURL
+	}
+	q.Set("n", strconv.Itoa(size))
+	u.RawQuery = q.Encode()
+	return u.String()
 }
 
 func buildTagListURL(endpoint, repository string) string {
