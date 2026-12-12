@@ -12,8 +12,7 @@
 // See the License for the specific language governing permissions and
 // limitations under the License.
 import { Component, Input } from '@angular/core';
-import { TranslateService } from '@ngx-translate/core';
-import { ActivatedRoute, Router } from '@angular/router';
+import { ActivatedRoute, Params } from '@angular/router';
 import { SbomSummary } from '../../../../../../shared/services';
 import { SBOM_SCAN_STATUS } from '../../../../../../shared/units/utils';
 import {
@@ -29,7 +28,6 @@ import { AccessoryType } from '../../artifact';
 const MIN = 60;
 const MIN_STR = 'min ';
 const SEC_STR = 'sec';
-const SUCCESS_PCT: number = 100;
 
 @Component({
     selector: 'hbr-sbom-tip-histogram',
@@ -46,9 +44,7 @@ export class SbomTipHistogramComponent {
     @Input() sbomDigest: string = '';
     @Input() accessories: Accessory[] = [];
     constructor(
-        private translate: TranslateService,
-        private activatedRoute: ActivatedRoute,
-        private router: Router
+        private activatedRoute: ActivatedRoute
     ) {}
 
     duration(): string {
@@ -121,25 +117,18 @@ export class SbomTipHistogramComponent {
         return '';
     }
 
-    goIntoArtifactSbomSummaryPage(): void {
-        const relativeRouterLink: string[] = ['artifacts', this.artifactDigest];
-        if (this.activatedRoute.snapshot.queryParams[UN_LOGGED_PARAM] === YES) {
-            this.router.navigate(relativeRouterLink, {
-                relativeTo: this.activatedRoute,
-                queryParams: {
-                    [UN_LOGGED_PARAM]: YES,
-                    sbomDigest: this.sbomDigest ?? '',
-                    tab: ScanTypes.SBOM,
-                },
-            });
-        } else {
-            this.router.navigate(relativeRouterLink, {
-                relativeTo: this.activatedRoute,
-                queryParams: {
-                    sbomDigest: this.sbomDigest ?? '',
-                    tab: ScanTypes.SBOM,
-                },
-            });
+    getArtifactSbomSummaryLink(): string[] {
+        return ['artifacts', this.artifactDigest];
+    }
+
+    getArtifactSbomSummaryQueryParams(): Params {
+        const queryParams = {
+            sbomDigest: this.sbomDigest ?? '',
+            tab: ScanTypes.SBOM,
+        };
+        if (this.activatedRoute.snapshot.queryParams?.[UN_LOGGED_PARAM] === YES) {
+            queryParams[UN_LOGGED_PARAM] = YES;
         }
+        return queryParams;
     }
 }

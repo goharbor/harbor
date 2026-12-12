@@ -1,19 +1,19 @@
 <div>
     <div class="breadcrumb">
         <span class="back-icon"><</span>
-        <a (click)="goProBack()">{{ 'SIDE_NAV.PROJECTS' | translate }}</a>
+        <a [routerLink]="getProjectsLink()">{{ 'SIDE_NAV.PROJECTS' | translate }}</a>
         <span class="back-icon"><</span>
-        <a (click)="watchGoBackEvt(projectId)">{{ projectName }}</a>
+        <a [routerLink]="getProjectLink()">{{ projectName }}</a>
         @if (depth) {
         <span
-            >&lt;<a (click)="backInitRepo()">{{ repoName }}</a></span
+            >&lt;<a [routerLink]="getRepoLink()">{{ repoName }}</a></span
         >
         } @if (referArtifactNameArray?.length >= 1) {
         <span>
             @for (digest of referArtifactNameArray; track digest; let i =
             $index) {
             <span>
-                &lt;<a (click)="jumpDigest(i)">{{
+                &lt;<a [routerLink]="getDigestLink(i)">{{
                     digest | slice : 0 : 15
                 }}</a></span
             >
