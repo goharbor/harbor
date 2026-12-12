@@ -29,7 +29,7 @@ import {
     UN_LOGGED_PARAM,
     YES,
 } from '../../../../../../../../account/sign-in/sign-in.service';
-import { ActivatedRoute, Router } from '@angular/router';
+import { ActivatedRoute, Params } from '@angular/router';
 import { Accessory } from 'ng-swagger-gen/models/accessory';
 import { ArtifactService as NewArtifactService } from 'ng-swagger-gen/services/artifact.service';
 import { ErrorHandler } from '../../../../../../../../shared/units/error-handler';
@@ -77,7 +77,6 @@ export class SubAccessoriesComponent
     iconSub: Subscription;
     constructor(
         private activatedRoute: ActivatedRoute,
-        private router: Router,
         private newArtifactService: NewArtifactService,
         private artifactService: ArtifactService,
         private errorHandlerService: ErrorHandler,
@@ -122,24 +121,18 @@ export class SubAccessoriesComponent
         }
     }
 
-    goIntoArtifactSummaryPage(accessory: Accessory): void {
-        const relativeRouterLink: string[] = ['artifacts', accessory.digest];
-        if (this.activatedRoute.snapshot.queryParams[UN_LOGGED_PARAM] === YES) {
-            this.router.navigate(relativeRouterLink, {
-                relativeTo: this.activatedRoute,
-                queryParams: {
-                    [UN_LOGGED_PARAM]: YES,
-                    [AccessoryQueryParams.ACCESSORY_TYPE]: accessory.type,
-                },
-            });
-        } else {
-            this.router.navigate(relativeRouterLink, {
-                relativeTo: this.activatedRoute,
-                queryParams: {
-                    [AccessoryQueryParams.ACCESSORY_TYPE]: accessory.type,
-                },
-            });
+    getArtifactSummaryLink(accessory: Accessory): string[] {
+        return ['artifacts', accessory.digest];
+    }
+
+    getArtifactSummaryQueryParams(accessory: Accessory): Params {
+        const queryParams = {
+            [AccessoryQueryParams.ACCESSORY_TYPE]: accessory.type,
+        };
+        if (this.activatedRoute.snapshot.queryParams?.[UN_LOGGED_PARAM] === YES) {
+            queryParams[UN_LOGGED_PARAM] = YES;
         }
+        return queryParams;
     }
 
     delete(a: Accessory) {

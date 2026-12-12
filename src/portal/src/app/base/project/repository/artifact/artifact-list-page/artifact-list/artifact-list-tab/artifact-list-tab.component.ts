@@ -20,7 +20,7 @@ import {
     ClrDatagridStateInterface,
     ClrLoadingState,
 } from '@clr/angular';
-import { ActivatedRoute, Router } from '@angular/router';
+import { ActivatedRoute, Params } from '@angular/router';
 import { Comparator } from '../../../../../../../shared/services';
 import {
     calculatePage,
@@ -218,7 +218,6 @@ export class ArtifactListTabComponent implements OnInit, OnDestroy {
         private operationService: OperationService,
         private eventService: EventService,
         private activatedRoute: ActivatedRoute,
-        private router: Router,
         private appConfigService: AppConfigService,
         private artifactListPageService: ArtifactListPageService
     ) {}
@@ -776,22 +775,16 @@ export class ArtifactListTabComponent implements OnInit, OnDestroy {
         }
     }
 
-    goIntoArtifactSummaryPage(artifact: Artifact): void {
-        const relativeRouterLink: string[] = ['artifacts', artifact.digest];
-        if (this.activatedRoute.snapshot.queryParams[UN_LOGGED_PARAM] === YES) {
-            this.router.navigate(relativeRouterLink, {
-                relativeTo: this.activatedRoute,
-                queryParams: {
-                    [UN_LOGGED_PARAM]: YES,
-                    sbomDigest: artifact.sbomDigest ?? '',
-                },
-            });
-        } else {
-            this.router.navigate(relativeRouterLink, {
-                relativeTo: this.activatedRoute,
-                queryParams: { sbomDigest: artifact.sbomDigest ?? '' },
-            });
+    getArtifactSummaryLink(artifact: Artifact): string[] {
+        return ['artifacts', artifact.digest];
+    }
+
+    getArtifactSummaryQueryParams(artifact: Artifact): Params {
+        const queryParams = { sbomDigest: artifact.sbomDigest ?? '' };
+        if (this.activatedRoute.snapshot.queryParams?.[UN_LOGGED_PARAM] === YES) {
+            queryParams[UN_LOGGED_PARAM] = YES;
         }
+        return queryParams;
     }
 
     // Get sbom status
@@ -979,30 +972,31 @@ export class ArtifactListTabComponent implements OnInit, OnDestroy {
         return null;
     }
 
-    goIntoIndexArtifact(artifact: Artifact) {
+    getIndexArtifactLink(artifact: Artifact): string[] {
         let depth: string = '';
         if (this.depth) {
             depth = this.depth + '-' + artifact.digest;
         } else {
             depth = artifact.digest;
         }
-        const linkUrl = [
-            'harbor',
+        return [
+            '/harbor',
             'projects',
-            this.projectId,
+            this.projectId.toString(),
             'repositories',
             this.repoName,
             'artifacts-tab',
             'depth',
             depth,
         ];
-        if (this.activatedRoute.snapshot.queryParams[UN_LOGGED_PARAM] === YES) {
-            this.router.navigate(linkUrl, {
-                queryParams: { [UN_LOGGED_PARAM]: YES },
-            });
-        } else {
-            this.router.navigate(linkUrl);
+    }
+
+    getIndexArtifactQueryParams(): Params {
+        const queryParams = {};
+        if (this.activatedRoute.snapshot.queryParams?.[UN_LOGGED_PARAM] === YES) {
+            queryParams[UN_LOGGED_PARAM] = YES;
         }
+        return queryParams;
     }
 
     filterEvent(e: ArtifactFilterEvent) {

@@ -1,16 +1,16 @@
 <div class="arrow-block">
     <span class="back-icon margin-right-5px"><</span>
-    <a class="pl-0" (click)="goBackPro()">{{
+    <a class="pl-0" [routerLink]="getProjectsLink()">{{
         'SIDE_NAV.PROJECTS' | translate
     }}</a>
     <span class="back-icon"><</span>
-    <a (click)="goBackRep()">{{ projectName }}</a>
+    <a [routerLink]="getProjectLink()">{{ projectName }}</a>
     <span class="back-icon"><</span>
-    <a (click)="goBack()">{{ repositoryName }}</a>
+    <a [routerLink]="getRepoLink()">{{ repositoryName }}</a>
 
     @for (digest of referArtifactNameArray; track digest; let i = $index) {
     <span class="back-icon">
-        &lt;<a (click)="jumpDigest(i)">{{ digest | slice : 0 : 15 }}</a></span
+        &lt;<a [routerLink]="getDigestLink(i)">{{ digest | slice : 0 : 15 }}</a></span
     >
     }
 </div>

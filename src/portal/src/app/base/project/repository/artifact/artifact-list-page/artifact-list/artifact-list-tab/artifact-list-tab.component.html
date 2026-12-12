@@ -274,7 +274,8 @@
                         <a
                             href="javascript:void(0)"
                             class="digest margin-left-5"
-                            (click)="goIntoArtifactSummaryPage(artifact)"
+                            [routerLink]="getArtifactSummaryLink(artifact)"
+                            [queryParams]="getArtifactSummaryQueryParams(artifact)"
                             title="{{ artifact.digest }}">
                             {{ artifact.digest | slice : 0 : 15 }}</a
                         >
@@ -285,7 +286,8 @@
                                 <div class="inner truncated">
                                     <a
                                         href="javascript:void(0)"
-                                        (click)="goIntoIndexArtifact(artifact)">
+                                        [routerLink]="getIndexArtifactLink(artifact)"
+                                        [queryParams]="getIndexArtifactQueryParams()">
                                         <clr-icon
                                             size="24"
                                             class="icon-folder"
