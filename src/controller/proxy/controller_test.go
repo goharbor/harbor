@@ -20,6 +20,7 @@ import (
 	"testing"
 
 	"github.com/docker/distribution"
+	"github.com/docker/distribution/manifest/manifestlist"
 	"github.com/opencontainers/go-digest"
 	"github.com/stretchr/testify/mock"
 	"github.com/stretchr/testify/suite"
@@ -201,6 +202,119 @@ func (p *proxyControllerTestSuite) TestUseLocalBlob_False() {
 	p.local.On("BlobExist", mock.Anything, mock.Anything).Return(false, nil)
 	result := p.ctr.UseLocalBlob(ctx, art)
 	p.Assert().False(result)
+}
+
+func (p *proxyControllerTestSuite) setupRematerializeController(ctx context.Context) (*controller, libCache.Cache, *manifestlist.DeserializedManifestList, string, string, string, []byte, string) {
+	manList, amdDig, armDig := dualArchManifestList()
+	_, payload, err := manList.Payload()
+	p.Require().NoError(err)
+	originDigest := string(digest.FromBytes(payload))
+	contentType, _, err := manList.Payload()
+	p.Require().NoError(err)
+
+	mem, err := cacheMemory.New(libCache.Options{Codec: libCache.DefaultCodec()})
+	p.Require().NoError(err)
+	art := lib.ArtifactInfo{Repository: "library/hello-world", Digest: originDigest}
+	p.Require().NoError(mem.Save(ctx, manifestListKey(art.Repository, art), payload))
+	p.Require().NoError(mem.Save(ctx, manifestListContentTypeKey(art.Repository, art), contentType))
+
+	mListCache := &ManifestListCache{local: p.local, cache: mem}
+	ctr := &controller{
+		blobCtl:           blob.Ctl,
+		artifactCtl:       artifact.Ctl,
+		local:             p.local,
+		cache:             mem,
+		manifestListCache: mListCache,
+	}
+	p.ctr = ctr
+	return ctr, mem, manList, amdDig, armDig, originDigest, payload, contentType
+}
+
+func (p *proxyControllerTestSuite) TestUseLocalManifest_RedisHitRematerializesWhenChildrenReady() {
+	ensureOriginalManifestListAsync = false
+	defer func() { ensureOriginalManifestListAsync = true }()
+
+	ctx := context.Background()
+	ctr, _, manList, amdDig, armDig, originDigest, payload, contentType := p.setupRematerializeController(ctx)
+	repo := "library/hello-world"
+	art := lib.ArtifactInfo{Repository: repo, Digest: originDigest}
+	desc := &distribution.Descriptor{Digest: digest.Digest(originDigest), MediaType: contentType}
+
+	p.local.On("GetManifest", mock.Anything, art).Return(nil, nil).Once()
+	p.remote.On("ManifestExist", mock.Anything, mock.Anything).Return(true, desc, nil)
+	p.local.On("GetManifest", mock.Anything, lib.ArtifactInfo{Repository: repo, Digest: amdDig}).Return(&artifact.Artifact{}, nil)
+	p.local.On("GetManifest", mock.Anything, lib.ArtifactInfo{Repository: repo, Digest: armDig}).Return(&artifact.Artifact{}, nil)
+	p.local.On("PushManifest", repo, originDigest, mock.Anything).Once().Return(nil)
+	p.local.On("UpdatePullTime", mock.Anything, mock.Anything).Return(nil)
+
+	useLocal, man, err := ctr.UseLocalManifest(ctx, art, p.remote, p.proj)
+	p.Require().NoError(err)
+	p.True(useLocal)
+	p.Require().NotNil(man)
+	p.Equal(originDigest, man.Digest)
+	p.Equal(payload, man.Content)
+	p.local.AssertExpectations(p.T())
+	_ = manList
+}
+
+func (p *proxyControllerTestSuite) TestUseLocalManifest_RedisHitSkipsWriteWhenIncomplete() {
+	ensureOriginalManifestListAsync = false
+	defer func() { ensureOriginalManifestListAsync = true }()
+
+	ctx := context.Background()
+	ctr, mem, _, amdDig, _, originDigest, payload, contentType := p.setupRematerializeController(ctx)
+	repo := "library/hello-world"
+	art := lib.ArtifactInfo{Repository: repo, Digest: originDigest}
+	desc := &distribution.Descriptor{Digest: digest.Digest(originDigest), MediaType: contentType}
+
+	p.local.On("GetManifest", mock.Anything, art).Return(nil, nil).Once()
+	p.remote.On("ManifestExist", mock.Anything, mock.Anything).Return(true, desc, nil)
+	p.local.On("GetManifest", mock.Anything, lib.ArtifactInfo{Repository: repo, Digest: amdDig}).Return(&artifact.Artifact{}, nil)
+	p.local.On("GetManifest", mock.Anything, mock.Anything).Return(nil, nil)
+
+	useLocal, man, err := ctr.UseLocalManifest(ctx, art, p.remote, p.proj)
+	p.Require().NoError(err)
+	p.True(useLocal)
+	p.Require().NotNil(man)
+	p.Equal(payload, man.Content)
+	p.True(mem.Contains(ctx, manifestListIncompleteKey(repo, originDigest)))
+	p.local.AssertNotCalled(p.T(), "PushManifest", mock.Anything, mock.Anything, mock.Anything)
+}
+
+func (p *proxyControllerTestSuite) TestUseLocalManifest_RedisHitRematerializesAfterChildrenArrive() {
+	ensureOriginalManifestListAsync = false
+	defer func() { ensureOriginalManifestListAsync = true }()
+
+	ctx := context.Background()
+	ctr, mem, _, amdDig, armDig, originDigest, _, contentType := p.setupRematerializeController(ctx)
+	repo := "library/hello-world"
+	art := lib.ArtifactInfo{Repository: repo, Digest: originDigest}
+	desc := &distribution.Descriptor{Digest: digest.Digest(originDigest), MediaType: contentType}
+
+	// First GET: incomplete children → cooldown, no push.
+	p.local.On("GetManifest", mock.Anything, art).Return(nil, nil).Once()
+	p.remote.On("ManifestExist", mock.Anything, mock.Anything).Return(true, desc, nil)
+	p.local.On("GetManifest", mock.Anything, lib.ArtifactInfo{Repository: repo, Digest: amdDig}).Return(&artifact.Artifact{}, nil).Once()
+	p.local.On("GetManifest", mock.Anything, mock.Anything).Return(nil, nil).Once()
+
+	useLocal, _, err := ctr.UseLocalManifest(ctx, art, p.remote, p.proj)
+	p.Require().NoError(err)
+	p.True(useLocal)
+	p.True(mem.Contains(ctx, manifestListIncompleteKey(repo, originDigest)))
+
+	// Expire cooldown and make both children available.
+	p.Require().NoError(mem.Delete(ctx, manifestListIncompleteKey(repo, originDigest)))
+	p.local.On("GetManifest", mock.Anything, art).Return(nil, nil).Once()
+	p.local.On("GetManifest", mock.Anything, lib.ArtifactInfo{Repository: repo, Digest: amdDig}).Return(&artifact.Artifact{}, nil)
+	p.local.On("GetManifest", mock.Anything, lib.ArtifactInfo{Repository: repo, Digest: armDig}).Return(&artifact.Artifact{}, nil)
+	p.local.On("PushManifest", repo, originDigest, mock.Anything).Once().Return(nil)
+	p.local.On("UpdatePullTime", mock.Anything, mock.Anything).Return(nil)
+
+	useLocal, _, err = ctr.UseLocalManifest(ctx, art, p.remote, p.proj)
+	p.Require().NoError(err)
+	p.True(useLocal)
+	p.False(mem.Contains(ctx, manifestListIncompleteKey(repo, originDigest)))
+	p.local.AssertExpectations(p.T())
 }
 
 func (p *proxyControllerTestSuite) TestLookupArtifactForTag_PrefersOriginal() {

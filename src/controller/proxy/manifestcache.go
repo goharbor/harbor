@@ -35,7 +35,7 @@ import (
 const defaultHandler = "default"
 
 // NewCacheHandlerRegistry ...
-func NewCacheHandlerRegistry(local localInterface) map[string]ManifestCacheHandler {
+func NewCacheHandlerRegistry(local localInterface) (map[string]ManifestCacheHandler, *ManifestListCache) {
 	manListHandler := &ManifestListCache{
 		local: local,
 		cache: libCache.Default(),
@@ -47,7 +47,7 @@ func NewCacheHandlerRegistry(local localInterface) map[string]ManifestCacheHandl
 		schema2.MediaTypeManifest:          manHandler,
 		defaultHandler:                     manHandler,
 	}
-	return registry
+	return registry, manListHandler
 }
 
 // ManifestCacheHandler define how to cache manifest content
@@ -230,6 +230,33 @@ func (m *ManifestListCache) pushOriginal(ctx context.Context, art lib.ArtifactIn
 		log.Errorf("failed to update pull time for artifact %v:%v, error: %v", artForPullTime.Repository, getReference(artForPullTime), err)
 	}
 	return nil
+}
+
+// EnsureOriginalIfComplete pushes the original index when every child is already local.
+// It performs a single child-presence check with no wait loop and never writes a trimmed index.
+// Returns true when the original was pushed.
+func (m *ManifestListCache) EnsureOriginalIfComplete(ctx context.Context, art lib.ArtifactInfo, man distribution.Manifest) (bool, error) {
+	if len(man.References()) == 0 {
+		return false, nil
+	}
+	newMan, err := m.updateManifestList(ctx, art.Repository, man)
+	if err != nil {
+		return false, err
+	}
+	if len(newMan.References()) != len(man.References()) {
+		return false, nil
+	}
+	if len(art.Digest) == 0 {
+		_, payload, err := man.Payload()
+		if err != nil {
+			return false, err
+		}
+		art.Digest = string(digest.FromBytes(payload))
+	}
+	if err := m.pushOriginal(ctx, art, man); err != nil {
+		return false, err
+	}
+	return true, nil
 }
 
 func (m *ManifestListCache) pushTrimmed(ctx context.Context, art lib.ArtifactInfo, newMan distribution.Manifest) error {

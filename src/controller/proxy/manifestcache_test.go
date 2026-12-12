@@ -20,7 +20,6 @@ import (
 	"testing"
 
 	"github.com/docker/distribution"
-	"github.com/docker/distribution/manifest"
 	"github.com/docker/distribution/manifest/manifestlist"
 	"github.com/docker/distribution/manifest/schema2"
 	"github.com/opencontainers/go-digest"
@@ -85,36 +84,34 @@ func (suite *CacheTestSuite) TearDownSuite() {
 func dualArchManifestList() (*manifestlist.DeserializedManifestList, string, string) {
 	amdDig := "sha256:1a9ec845ee94c202b2d5da74a24f0ed2058318bfa9879fa541efaecba272e86b"
 	armDig := "sha256:92c7f9c92844bbbb5d0a101b22f7c2a7949e40f8ea90c8b3bc396879d95e899a"
-	manifestList := manifestlist.ManifestList{
-		Versioned: manifest.Versioned{
-			SchemaVersion: 2,
-			MediaType:     manifestlist.MediaTypeManifestList,
-		},
-		Manifests: []manifestlist.ManifestDescriptor{
-			{
-				Descriptor: distribution.Descriptor{
-					Digest:    digest.Digest(amdDig),
-					Size:      3253,
-					MediaType: schema2.MediaTypeManifest,
-				},
-				Platform: manifestlist.PlatformSpec{
-					Architecture: "amd64",
-					OS:           "linux",
-				},
-			}, {
-				Descriptor: distribution.Descriptor{
-					Digest:    digest.Digest(armDig),
-					Size:      3253,
-					MediaType: schema2.MediaTypeManifest,
-				},
-				Platform: manifestlist.PlatformSpec{
-					Architecture: "arm",
-					OS:           "linux",
-				},
+	// FromDescriptors builds a canonical payload so Payload()/UnmarshalManifest work in tests.
+	manList, err := manifestlist.FromDescriptors([]manifestlist.ManifestDescriptor{
+		{
+			Descriptor: distribution.Descriptor{
+				Digest:    digest.Digest(amdDig),
+				Size:      3253,
+				MediaType: schema2.MediaTypeManifest,
+			},
+			Platform: manifestlist.PlatformSpec{
+				Architecture: "amd64",
+				OS:           "linux",
+			},
+		}, {
+			Descriptor: distribution.Descriptor{
+				Digest:    digest.Digest(armDig),
+				Size:      3253,
+				MediaType: schema2.MediaTypeManifest,
+			},
+			Platform: manifestlist.PlatformSpec{
+				Architecture: "arm",
+				OS:           "linux",
 			},
 		},
+	})
+	if err != nil {
+		panic(err)
 	}
-	return &manifestlist.DeserializedManifestList{ManifestList: manifestList}, amdDig, armDig
+	return manList, amdDig, armDig
 }
 
 func (suite *CacheTestSuite) TestUpdateManifestList() {
@@ -190,6 +187,45 @@ func (suite *CacheTestSuite) TestPushManifestListComplete() {
 	var mapped string
 	err = suite.cache.Fetch(ctx, TrimmedManifestlist+originDigest, &mapped)
 	suite.ErrorIs(err, libCache.ErrNotFound)
+}
+
+func (suite *CacheTestSuite) TestEnsureOriginalIfComplete_PushesWhenReady() {
+	defer suite.local.AssertExpectations(suite.T())
+	ctx := context.Background()
+	manList, amdDig, armDig := dualArchManifestList()
+	repo := "library/hello-world"
+	_, payload, err := manList.Payload()
+	suite.Require().NoError(err)
+	originDigest := string(digest.FromBytes(payload))
+	art := lib.ArtifactInfo{Repository: repo, Digest: originDigest, Tag: "latest"}
+
+	suite.local.On("GetManifest", ctx, lib.ArtifactInfo{Repository: repo, Digest: amdDig}).Return(&artifact.Artifact{}, nil)
+	suite.local.On("GetManifest", ctx, lib.ArtifactInfo{Repository: repo, Digest: armDig}).Return(&artifact.Artifact{}, nil)
+	suite.local.On("PushManifest", repo, originDigest, manList).Once().Return(nil)
+	suite.local.On("PushManifest", repo, "latest", manList).Once().Return(nil)
+	suite.local.On("UpdatePullTime", ctx, mock.Anything).Return(nil)
+
+	pushed, err := suite.mListCache.EnsureOriginalIfComplete(ctx, art, manList)
+	suite.Require().NoError(err)
+	suite.True(pushed)
+}
+
+func (suite *CacheTestSuite) TestEnsureOriginalIfComplete_SkipsWhenIncomplete() {
+	defer suite.local.AssertExpectations(suite.T())
+	ctx := context.Background()
+	manList, amdDig, _ := dualArchManifestList()
+	repo := "library/hello-world"
+	_, payload, err := manList.Payload()
+	suite.Require().NoError(err)
+	originDigest := string(digest.FromBytes(payload))
+	art := lib.ArtifactInfo{Repository: repo, Digest: originDigest, Tag: "latest"}
+
+	suite.local.On("GetManifest", ctx, lib.ArtifactInfo{Repository: repo, Digest: amdDig}).Return(&artifact.Artifact{}, nil)
+	suite.local.On("GetManifest", ctx, mock.Anything).Return(nil, nil)
+
+	pushed, err := suite.mListCache.EnsureOriginalIfComplete(ctx, art, manList)
+	suite.Require().NoError(err)
+	suite.False(pushed)
 }
 
 func (suite *CacheTestSuite) TestPushManifestListSkipsTrimmedWhenOriginalExists() {
