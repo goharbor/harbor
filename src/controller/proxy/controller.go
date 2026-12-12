@@ -45,7 +45,7 @@ var (
 	sleepIntervalSec    = 20
 	// keep manifest list in cache for one week
 	manifestListCacheInterval = 7 * 24 * 60 * 60 * time.Second
-	// skip repeated child-DB probes for the same upstream digest while incomplete
+	// backoff rematerialize attempts for the same upstream digest (errors or incomplete children)
 	manifestListIncompleteInterval = 60 * time.Second
 	// ensureOriginalManifestListAsync runs rematerialize in a goroutine; tests may set false
 	ensureOriginalManifestListAsync = true
@@ -143,6 +143,11 @@ func (c *controller) ensureOriginalManifestList(ctx context.Context, art lib.Art
 		return
 	}
 	defer inflightChecker.removeRequest(inflightKey)
+	// Set cooldown before work so unmarshal/DB failures cannot stampede retries.
+	// Cleared below only when the original index is successfully rematerialized.
+	if err := c.cache.Save(ctx, incompleteKey, "1", manifestListIncompleteInterval); err != nil {
+		log.Warningf("failed to save rematerialize cooldown for %v, error %v", incompleteKey, err)
+	}
 
 	man, _, err := distribution.UnmarshalManifest(contentType, content)
 	if err != nil {
@@ -161,10 +166,7 @@ func (c *controller) ensureOriginalManifestList(ctx context.Context, art lib.Art
 		log.Debugf("rematerialized original manifest list %v:%v from redis cache", art.Repository, art.Digest)
 		return
 	}
-	if err := c.cache.Save(ctx, incompleteKey, "1", manifestListIncompleteInterval); err != nil {
-		log.Warningf("failed to save incomplete cooldown for %v, error %v", incompleteKey, err)
-	}
-	log.Debugf("children incomplete for %v:%v, set rematerialize cooldown", art.Repository, art.Digest)
+	log.Debugf("children incomplete for %v:%v", art.Repository, art.Digest)
 }
 
 // lookupArtifactForTag finds the local artifact that a tag should attach to.

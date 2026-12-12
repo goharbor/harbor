@@ -291,7 +291,7 @@ func (p *proxyControllerTestSuite) TestUseLocalManifest_RedisHitRematerializesAf
 	art := lib.ArtifactInfo{Repository: repo, Digest: originDigest}
 	desc := &distribution.Descriptor{Digest: digest.Digest(originDigest), MediaType: contentType}
 
-	// First GET: incomplete children → cooldown, no push.
+	// First GET: sets cooldown then finds incomplete children → no push.
 	p.local.On("GetManifest", mock.Anything, art).Return(nil, nil).Once()
 	p.remote.On("ManifestExist", mock.Anything, mock.Anything).Return(true, desc, nil)
 	p.local.On("GetManifest", mock.Anything, lib.ArtifactInfo{Repository: repo, Digest: amdDig}).Return(&artifact.Artifact{}, nil).Once()
