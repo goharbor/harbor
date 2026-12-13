@@ -15,14 +15,25 @@
 package oidc
 
 import (
+	"crypto"
+	"crypto/rand"
+	"crypto/rsa"
+	"crypto/sha256"
+	"encoding/base64"
 	"encoding/json"
+	"fmt"
+	"math/big"
+	"net/http"
+	"net/http/httptest"
 	"net/url"
 	"os"
 	"strings"
 	"testing"
 	"time"
 
+	gooidc "github.com/coreos/go-oidc/v3/oidc"
 	"github.com/stretchr/testify/assert"
+	"github.com/stretchr/testify/require"
 
 	"github.com/goharbor/harbor/src/common"
 	"github.com/goharbor/harbor/src/common/models"
@@ -570,4 +581,52 @@ func Test_filterGroup(t *testing.T) {
 			assert.Equalf(t, tt.want, filterGroup(tt.args.groupNames, tt.args.filter), "filterGroup(%v, %v)", tt.args.groupNames, tt.args.filter)
 		})
 	}
+}
+
+// TestVerifyWithUnsupportedKeyInJWKS makes sure an ID token is still verified
+// when the provider's JWKS also publishes a key type that cannot be parsed.
+func TestVerifyWithUnsupportedKeyInJWKS(t *testing.T) {
+	key, err := rsa.GenerateKey(rand.Reader, 2048)
+	require.NoError(t, err)
+
+	var issuer string
+	mux := http.NewServeMux()
+	mux.HandleFunc("/.well-known/openid-configuration", func(w http.ResponseWriter, _ *http.Request) {
+		w.Header().Set("Content-Type", "application/json")
+		fmt.Fprintf(w, `{"issuer":%q,"jwks_uri":%q,"authorization_endpoint":%q,"token_endpoint":%q}`,
+			issuer, issuer+"/keys", issuer+"/auth", issuer+"/token")
+	})
+	mux.HandleFunc("/keys", func(w http.ResponseWriter, _ *http.Request) {
+		w.Header().Set("Content-Type", "application/json")
+		e := base64.RawURLEncoding.EncodeToString(big.NewInt(int64(key.E)).Bytes())
+		n := base64.RawURLEncoding.EncodeToString(key.N.Bytes())
+		fmt.Fprintf(w, `{"keys":[{"kty":"AKP","alg":"ML-DSA-44","kid":"pq","pub":"AAAA"},`+
+			`{"kty":"RSA","alg":"RS256","use":"sig","kid":"rsa","n":%q,"e":%q}]}`, n, e)
+	})
+	srv := httptest.NewServer(mux)
+	defer srv.Close()
+	issuer = srv.URL
+
+	segment := func(v any) string {
+		b, err := json.Marshal(v)
+		require.NoError(t, err)
+		return base64.RawURLEncoding.EncodeToString(b)
+	}
+	signingInput := segment(map[string]string{"alg": "RS256", "kid": "rsa", "typ": "JWT"}) + "." +
+		segment(map[string]any{
+			"iss": issuer,
+			"sub": "user",
+			"aud": "client",
+			"exp": time.Now().Add(time.Hour).Unix(),
+		})
+	digest := sha256.Sum256([]byte(signingInput))
+	sig, err := rsa.SignPKCS1v15(rand.Reader, key, crypto.SHA256, digest[:])
+	require.NoError(t, err)
+	rawToken := signingInput + "." + base64.RawURLEncoding.EncodeToString(sig)
+
+	provider, err := gooidc.NewProvider(t.Context(), issuer)
+	require.NoError(t, err)
+	idToken, err := provider.Verifier(&gooidc.Config{ClientID: "client"}).Verify(t.Context(), rawToken)
+	require.NoError(t, err)
+	assert.Equal(t, "user", idToken.Subject)
 }
