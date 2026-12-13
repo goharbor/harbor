@@ -781,7 +781,9 @@ export class ArtifactListTabComponent implements OnInit, OnDestroy {
 
     getArtifactSummaryQueryParams(artifact: Artifact): Params {
         const queryParams = { sbomDigest: artifact.sbomDigest ?? '' };
-        if (this.activatedRoute.snapshot.queryParams?.[UN_LOGGED_PARAM] === YES) {
+        if (
+            this.activatedRoute.snapshot.queryParams?.[UN_LOGGED_PARAM] === YES
+        ) {
             queryParams[UN_LOGGED_PARAM] = YES;
         }
         return queryParams;
@@ -993,7 +995,9 @@ export class ArtifactListTabComponent implements OnInit, OnDestroy {
 
     getIndexArtifactQueryParams(): Params {
         const queryParams = {};
-        if (this.activatedRoute.snapshot.queryParams?.[UN_LOGGED_PARAM] === YES) {
+        if (
+            this.activatedRoute.snapshot.queryParams?.[UN_LOGGED_PARAM] === YES
+        ) {
             queryParams[UN_LOGGED_PARAM] = YES;
         }
         return queryParams;

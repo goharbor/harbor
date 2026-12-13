@@ -10,8 +10,9 @@
 
     @for (digest of referArtifactNameArray; track digest; let i = $index) {
     <span class="back-icon">
-        &lt;<a [routerLink]="getDigestLink(i)">{{ digest | slice : 0 : 15 }}</a></span
-    >
+        &lt;
+        <a [routerLink]="getDigestLink(i)">{{ digest | slice : 0 : 15 }}</a>
+    </span>
     }
 </div>
 

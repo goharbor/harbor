@@ -43,9 +43,7 @@ export class SbomTipHistogramComponent {
     @Input() artifactDigest: string = '';
     @Input() sbomDigest: string = '';
     @Input() accessories: Accessory[] = [];
-    constructor(
-        private activatedRoute: ActivatedRoute
-    ) {}
+    constructor(private activatedRoute: ActivatedRoute) {}
 
     duration(): string {
         if (this.sbomSummary && this.sbomSummary.duration) {
@@ -126,7 +124,9 @@ export class SbomTipHistogramComponent {
             sbomDigest: this.sbomDigest ?? '',
             tab: ScanTypes.SBOM,
         };
-        if (this.activatedRoute.snapshot.queryParams?.[UN_LOGGED_PARAM] === YES) {
+        if (
+            this.activatedRoute.snapshot.queryParams?.[UN_LOGGED_PARAM] === YES
+        ) {
             queryParams[UN_LOGGED_PARAM] = YES;
         }
         return queryParams;

@@ -129,7 +129,9 @@ export class SubAccessoriesComponent
         const queryParams = {
             [AccessoryQueryParams.ACCESSORY_TYPE]: accessory.type,
         };
-        if (this.activatedRoute.snapshot.queryParams?.[UN_LOGGED_PARAM] === YES) {
+        if (
+            this.activatedRoute.snapshot.queryParams?.[UN_LOGGED_PARAM] === YES
+        ) {
             queryParams[UN_LOGGED_PARAM] = YES;
         }
         return queryParams;

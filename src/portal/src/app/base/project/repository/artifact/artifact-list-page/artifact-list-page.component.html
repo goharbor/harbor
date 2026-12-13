@@ -1,7 +1,9 @@
 <div>
     <div class="breadcrumb">
         <span class="back-icon"><</span>
-        <a [routerLink]="getProjectsLink()">{{ 'SIDE_NAV.PROJECTS' | translate }}</a>
+        <a [routerLink]="getProjectsLink()">{{
+            'SIDE_NAV.PROJECTS' | translate
+        }}</a>
         <span class="back-icon"><</span>
         <a [routerLink]="getProjectLink()">{{ projectName }}</a>
         @if (depth) {
