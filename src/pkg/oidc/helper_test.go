@@ -31,7 +31,6 @@ import (
 	"testing"
 	"time"
 
-	gooidc "github.com/coreos/go-oidc/v3/oidc"
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 
@@ -583,9 +582,10 @@ func Test_filterGroup(t *testing.T) {
 	}
 }
 
-// TestVerifyWithUnsupportedKeyInJWKS makes sure an ID token is still verified
-// when the provider's JWKS also publishes a key type that cannot be parsed.
-func TestVerifyWithUnsupportedKeyInJWKS(t *testing.T) {
+// TestVerifyTokenWithUnsupportedKeyInJWKS makes sure VerifyToken still accepts
+// a token signed with a supported key when the provider's JWKS also publishes
+// keys this library cannot parse (an RFC 9964 ML-DSA-44 key and an unknown kty).
+func TestVerifyTokenWithUnsupportedKeyInJWKS(t *testing.T) {
 	key, err := rsa.GenerateKey(rand.Reader, 2048)
 	require.NoError(t, err)
 
@@ -600,7 +600,9 @@ func TestVerifyWithUnsupportedKeyInJWKS(t *testing.T) {
 		w.Header().Set("Content-Type", "application/json")
 		e := base64.RawURLEncoding.EncodeToString(big.NewInt(int64(key.E)).Bytes())
 		n := base64.RawURLEncoding.EncodeToString(key.N.Bytes())
-		fmt.Fprintf(w, `{"keys":[{"kty":"AKP","alg":"ML-DSA-44","kid":"pq","pub":"AAAA"},`+
+		fmt.Fprintf(w, `{"keys":[`+
+			`{"kty":"AKP","alg":"ML-DSA-44","kid":"pq","pub":"AAAA"},`+
+			`{"kty":"made-up","kid":"unknown"},`+
 			`{"kty":"RSA","alg":"RS256","use":"sig","kid":"rsa","n":%q,"e":%q}]}`, n, e)
 	})
 	srv := httptest.NewServer(mux)
@@ -624,9 +626,30 @@ func TestVerifyWithUnsupportedKeyInJWKS(t *testing.T) {
 	require.NoError(t, err)
 	rawToken := signingInput + "." + base64.RawURLEncoding.EncodeToString(sig)
 
-	provider, err := gooidc.NewProvider(t.Context(), issuer)
-	require.NoError(t, err)
-	idToken, err := provider.Verifier(&gooidc.Config{ClientID: "client"}).Verify(t.Context(), rawToken)
+	// Point Harbor's OIDC settings at the test provider and start from a fresh
+	// provider cache, then put both back for the other tests in this package.
+	ctx := orm.Context()
+	setConf := func(endpoint string) {
+		require.NoError(t, config.GetCfgManager(ctx).UpdateConfig(ctx, map[string]any{
+			common.OIDCName:         "test",
+			common.OIDCEndpoint:     endpoint,
+			common.OIDCVerifyCert:   "true",
+			common.OIDCScope:        "openid, profile, offline_access",
+			common.OIDCCLientID:     "client",
+			common.OIDCClientSecret: "secret",
+			common.ExtEndpoint:      "https://harbor.test",
+		}))
+	}
+	oldProvider := provider
+	provider = &providerHelper{}
+	setConf(issuer)
+	t.Cleanup(func() {
+		setConf("https://accounts.google.com")
+		provider = oldProvider
+	})
+
+	idToken, err := VerifyToken(ctx, rawToken)
 	require.NoError(t, err)
 	assert.Equal(t, "user", idToken.Subject)
+	assert.Equal(t, issuer, idToken.Issuer)
 }
