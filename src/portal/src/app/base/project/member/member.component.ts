@@ -57,7 +57,12 @@ import { ClrDatagridStateInterface } from '@clr/angular';
 import { ProjectMemberEntity } from '../../../../../ng-swagger-gen/models/project-member-entity';
 import { AddGroupComponent } from './add-group/add-group.component';
 import { RoleService } from '../../../../../ng-swagger-gen/services/role.service';
-import { getAllRoles, roleDisplayName } from '../../../shared/units/role-util';
+import {
+    getAllRoles,
+    groupRoles,
+    RoleGroup,
+    roleDisplayName,
+} from '../../../shared/units/role-util';
 import { Role } from '../../../../../ng-swagger-gen/models/role';
 
 @Component({
@@ -88,9 +93,7 @@ export class MemberComponent implements OnInit, OnDestroy {
     isHttpAuthMode: boolean;
     isOidcMode: boolean;
     roles: Role[] = [];
-    rolesLoaded: boolean = false;
-    builtinRoles: Role[] = [];
-    customRoles: Role[] = [];
+    roleGroups: RoleGroup[] | null = null;
     @ViewChild(AddMemberComponent)
     addMemberComponent: AddMemberComponent;
     @ViewChild(AddGroupComponent)
@@ -148,12 +151,10 @@ export class MemberComponent implements OnInit, OnDestroy {
         getAllRoles(this.roleService).subscribe({
             next: res => {
                 this.roles = res ?? [];
-                this.builtinRoles = this.roles.filter(r => r.is_builtin);
-                this.customRoles = this.roles.filter(r => !r.is_builtin);
-                this.rolesLoaded = true;
+                this.roleGroups = groupRoles(this.roles);
             },
             error: err => {
-                this.rolesLoaded = false;
+                this.roleGroups = null;
                 this.errorHandlerEntity.error(err);
             },
         });
