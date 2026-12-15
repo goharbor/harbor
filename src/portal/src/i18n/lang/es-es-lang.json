@@ -1480,8 +1480,7 @@
         "SCANNED_BY": "Escaneado por:",
         "IMAGE_SCANNERS": "Imágenes Escaners",
         "ALL_SCANNERS": "Todos los escaners",
-        "HELP_INFO_1": "El default escaner ha sido instalado. Para instalar otros escaners refierase a la ",
-        "HELP_INFO_2": "documentación.",
+        "DEFAULT_SCANNER_INSTALLED": "El default escaner ha sido instalado.",
         "NO_DEFAULT_SCANNER": "No default escaner"
     },
     "DISTRIBUTION": {

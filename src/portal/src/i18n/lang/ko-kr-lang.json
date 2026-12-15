@@ -1476,8 +1476,7 @@
         "SCANNED_BY": "스캔한 사람:",
         "IMAGE_SCANNERS": "이미지 스캐너",
         "ALL_SCANNERS": "모든 스캐너",
-        "HELP_INFO_1": "기본 스캐너가 설치되었습니다. 다른 스캐너를 설치하려면 다음을 참조하십시오",
-        "HELP_INFO_2": "문서.",
+        "DEFAULT_SCANNER_INSTALLED": "기본 스캐너가 설치되었습니다.",
         "NO_DEFAULT_SCANNER": "기본 스캐너 없음"
     },
     "DISTRIBUTION": {
