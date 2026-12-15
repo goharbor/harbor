@@ -21,7 +21,12 @@ import (
 	"github.com/goharbor/harbor/src/lib/q"
 )
 
-// Iterator returns the iterator to fetch all artifacts with query
+// Iterator returns the iterator to fetch all artifacts with query.
+//
+// Without caller-supplied sorting it pages by ID ("id > last ID ORDER BY id LIMIT n") instead of
+// OFFSET: an OFFSET page costs more the further the walk gets, which on large registries crosses
+// the PostgreSQL JIT thresholds and makes every backend keep the compiled code. Keyset pages also
+// stay stable when artifacts are pushed or deleted during the walk.
 func Iterator(ctx context.Context, chunkSize int, query *q.Query, option *Option) <-chan *Artifact {
 	ch := make(chan *Artifact, chunkSize)
 
@@ -29,8 +34,15 @@ func Iterator(ctx context.Context, chunkSize int, query *q.Query, option *Option
 		defer close(ch)
 
 		clone := q.MustClone(query)
-		clone.PageNumber = 1
 		clone.PageSize = int64(chunkSize)
+		// A caller's sort order cannot be resumed from an ID, keep OFFSET paging for it.
+		keyset := len(clone.Sorts) == 0 && (query == nil || query.Sorting == "")
+		if keyset {
+			clone.PageNumber = 0
+			clone.Sorts = []*q.Sort{q.NewSort("ID", false)}
+		} else {
+			clone.PageNumber = 1
+		}
 
 		for {
 			artifacts, err := Ctl.List(ctx, clone, option)
@@ -53,7 +65,11 @@ func Iterator(ctx context.Context, chunkSize int, query *q.Query, option *Option
 				break
 			}
 
-			clone.PageNumber++
+			if keyset {
+				clone.Keywords["id__gt"] = artifacts[len(artifacts)-1].ID
+			} else {
+				clone.PageNumber++
+			}
 		}
 	}()
 
