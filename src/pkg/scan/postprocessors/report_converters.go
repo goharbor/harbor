@@ -119,12 +119,14 @@ func (c *nativeToRelationalSchemaConverter) toSchema(ctx context.Context, report
 	// 3. package for Key
 	// 4. package_version for Key
 	// 5. severity to compare with the new severity
+	// 6. status to compare with the new status
 	cols := []string{
 		"id",
 		"cve_id",
 		"package",
 		"package_version",
 		"severity",
+		"status",
 	}
 	records, err := c.dao.List(
 		ctx,
