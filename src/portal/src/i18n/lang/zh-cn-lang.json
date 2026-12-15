@@ -1478,8 +1478,7 @@
         "SCANNED_BY": "扫描器:",
         "IMAGE_SCANNERS": "镜像扫描器",
         "ALL_SCANNERS": "全部扫描器",
-        "HELP_INFO_1": "默认扫描器已安装。获取扫描器安装帮助，请查看",
-        "HELP_INFO_2": "文档。",
+        "DEFAULT_SCANNER_INSTALLED": "默认扫描器已安装。",
         "NO_DEFAULT_SCANNER": "未配置默认扫描器"
     },
     "DISTRIBUTION": {
