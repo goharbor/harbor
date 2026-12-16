@@ -1476,8 +1476,7 @@
         "SCANNED_BY": "Gescannt von:",
         "IMAGE_SCANNERS": "Image Scanner",
         "ALL_SCANNERS": "Alle Scanner",
-        "HELP_INFO_1": "Der Standardscanner wurde installiert. Um andere Scanner zu installieren, siehe ",
-        "HELP_INFO_2": "Dokumentation.",
+        "DEFAULT_SCANNER_INSTALLED": "Der Standardscanner wurde installiert.",
         "NO_DEFAULT_SCANNER": "Kein Standardscanner"
     },
     "DISTRIBUTION": {
