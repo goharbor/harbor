@@ -115,12 +115,13 @@ func (errs Errors) Error() string {
 			err = UnknownError(e)
 			msg = err.Error()
 		}
-		if err.Code == "" {
-			err.Code = GeneralCode
+		code := err.Code
+		if code == "" {
+			code = GeneralCode
 		}
 
 		tmpErrs.Errors = append(tmpErrs.Errors, Error{
-			Code:    err.Code,
+			Code:    code,
 			Message: msg,
 		})
 	}

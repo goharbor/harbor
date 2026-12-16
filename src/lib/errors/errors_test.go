@@ -330,6 +330,32 @@ func (suite *ErrorTestSuite) TestErrors_Error_Wrapped() {
 	suite.Equal(`{"errors":[{"code":"NOT_FOUND","message":"service failed: user not found"}]}`, errs.Error())
 }
 
+func TestErrorsFormattingPreservesUncodedError(t *testing.T) {
+	for _, wrapped := range []bool{false, true} {
+		original := New("missing")
+		var err error = original
+		want := `{"errors":[{"code":"UNKNOWN","message":"missing"}]}`
+		if wrapped {
+			err = fmt.Errorf("lookup: %w", original)
+			want = `{"errors":[{"code":"UNKNOWN","message":"lookup: missing"}]}`
+		}
+
+		const workers = 8
+		results := make(chan string, workers)
+		for i := 0; i < workers; i++ {
+			go func() { results <- NewErrs(err).Error() }()
+		}
+		for i := 0; i < workers; i++ {
+			if got := <-results; got != want {
+				t.Errorf("wrapped=%t: got %s, want %s", wrapped, got, want)
+			}
+		}
+		if original.Code != "" {
+			t.Errorf("wrapped=%t: formatting changed original code to %q", wrapped, original.Code)
+		}
+	}
+}
+
 func TestErrorTestSuite(t *testing.T) {
 	suite.Run(t, &ErrorTestSuite{})
 }
