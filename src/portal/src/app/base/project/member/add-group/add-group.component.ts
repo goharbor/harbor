@@ -23,11 +23,7 @@ import {
 } from '@angular/core';
 import { NgForm } from '@angular/forms';
 import { AppConfigService } from '../../../../services/app-config.service';
-import { ProjectRootInterface } from '../../../../shared/services';
-import {
-    GroupType,
-    PROJECT_ROOTS,
-} from '../../../../shared/entities/shared.const';
+import { GroupType } from '../../../../shared/entities/shared.const';
 import { InlineAlertComponent } from '../../../../shared/components/inline-alert/inline-alert.component';
 import { UsergroupService } from '../../../../../../ng-swagger-gen/services/usergroup.service';
 import { of, Subject, Subscription } from 'rxjs';
@@ -35,6 +31,7 @@ import { UserGroup } from 'ng-swagger-gen/models/user-group';
 import { ClrLoadingState } from '@clr/angular';
 import { MemberService } from 'ng-swagger-gen/services/member.service';
 import { MessageHandlerService } from '../../../../shared/services/message-handler.service';
+import { RoleGroup } from '../../../../shared/units/role-util';
 
 @Component({
     selector: 'add-group',
@@ -43,7 +40,6 @@ import { MessageHandlerService } from '../../../../shared/services/message-handl
     standalone: false,
 })
 export class AddGroupComponent implements OnInit, OnDestroy {
-    projectRoots: ProjectRootInterface[] = PROJECT_ROOTS;
     memberGroup: UserGroup = {
         group_name: '',
     };
@@ -59,6 +55,7 @@ export class AddGroupComponent implements OnInit, OnDestroy {
     inlineAlert: InlineAlertComponent;
 
     @Input() projectId: number;
+    @Input() roleGroups: RoleGroup[] | null = null;
     @Output() added = new EventEmitter<boolean>();
 
     checkOnGoing: boolean = false;
