@@ -584,7 +584,10 @@ func Test_filterGroup(t *testing.T) {
 
 // TestVerifyTokenWithUnsupportedKeyInJWKS makes sure VerifyToken still accepts
 // a token signed with a supported key when the provider's JWKS also publishes
-// keys this library cannot parse (an RFC 9964 ML-DSA-44 key and an unknown kty).
+// keys this library cannot parse: an unknown kty, and an AKP (RFC 9964) member
+// that only borrows the ML-DSA-44 shape. Its "pub" is a placeholder, not a real
+// public key, so the test relies on the member being of a type the library does
+// not know.
 func TestVerifyTokenWithUnsupportedKeyInJWKS(t *testing.T) {
 	key, err := rsa.GenerateKey(rand.Reader, 2048)
 	require.NoError(t, err)
