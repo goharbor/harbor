@@ -20,6 +20,7 @@ import (
 	"log/syslog"
 	"os"
 	"strings"
+	"sync"
 
 	"github.com/goharbor/harbor/src/lib/config"
 	"github.com/goharbor/harbor/src/lib/log"
@@ -30,35 +31,44 @@ var LogMgr = &LoggerManager{}
 
 // LoggerManager manage the operations related to the audit log
 type LoggerManager struct {
+	mu           sync.Mutex
 	endpoint     string
-	initialized  bool
 	remoteLogger *log.Logger
 }
 
 // Init redirect the audit log to the forward endpoint
 func (a *LoggerManager) Init(_ context.Context, logEndpoint string) {
-	a.endpoint = logEndpoint
-	var w io.Writer
-	w, err := syslog.Dial("tcp", logEndpoint,
-		syslog.LOG_INFO, "audit")
-	a.initialized = true
-	if err != nil {
-		if len(logEndpoint) > 0 {
+	a.mu.Lock()
+	defer a.mu.Unlock()
+	a.initLocked(logEndpoint)
+}
+
+func (a *LoggerManager) initLocked(endpoint string) {
+	var w io.Writer = os.Stdout
+	a.endpoint = ""
+	if endpoint != "" {
+		writer, err := syslog.Dial("tcp", endpoint, syslog.LOG_INFO, "audit")
+		if err != nil {
 			log.Errorf("failed to create audit log, error %v", err)
+		} else {
+			w = writer
+			a.endpoint = endpoint
 		}
-		w = os.Stdout
-		a.initialized = false
 	}
 	a.remoteLogger = log.New(w, log.NewTextFormatter(), log.InfoLevel, 3)
 	a.remoteLogger.SetFallback(log.DefaultLogger())
 }
 
-// DefaultLogger ...
+// DefaultLogger returns the logger for the configured forwarding endpoint.
 func (a *LoggerManager) DefaultLogger(ctx context.Context) *log.Logger {
-	endpoint := config.AuditLogForwardEndpoint(ctx)
-	if !strings.EqualFold(a.endpoint, endpoint) {
-		a.Init(ctx, endpoint)
-		a.initialized = true
+	return a.loggerFor(config.AuditLogForwardEndpoint(ctx))
+}
+
+func (a *LoggerManager) loggerFor(endpoint string) *log.Logger {
+	a.mu.Lock()
+	defer a.mu.Unlock()
+	if a.remoteLogger == nil || !strings.EqualFold(a.endpoint, endpoint) {
+		a.initLocked(endpoint)
 	}
 	return a.remoteLogger
 }
