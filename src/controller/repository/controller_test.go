@@ -71,7 +71,7 @@ func (c *controllerTestSuite) TestEnsure() {
 	c.SetupTest()
 
 	// doesn't exist
-	c.repoMgr.On("GetByName", mock.Anything, mock.Anything).Return(nil, errors.NotFoundError(nil))
+	c.repoMgr.On("GetByName", mock.Anything, mock.Anything).Return(nil, errors.NameUnknownError(nil))
 	c.proMgr.On("Get", mock.AnythingOfType("*context.valueCtx"), "library").Return(&proModels.Project{
 		ProjectID: 1,
 	}, nil)
