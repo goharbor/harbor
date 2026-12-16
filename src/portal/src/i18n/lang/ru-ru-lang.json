@@ -1574,7 +1574,9 @@
     "GROUP_NAME_REQUIRED": "Имя группы обязательно",
     "NON_EXISTENT_GROUP": "Имя группы не существует",
     "GROUP_ALREADY_ADDED": "Имя группы уже добавлено в этот проект",
-    "BUILT_IN": "Встроенная"
+    "BUILT_IN": "Встроенная",
+    "BUILT_IN_ROLES": "Встроенные роли",
+    "CUSTOM_ROLES": "Пользовательские роли"
   },
   "ROBOT_ACCOUNT": {
     "NAME": "Имя",
@@ -2715,8 +2717,7 @@
     "SCANNED_BY": "Сканирован:",
     "IMAGE_SCANNERS": "Сканеры образов",
     "ALL_SCANNERS": "Все сканеры",
-    "HELP_INFO_1": "Установлен сканер по умолчанию. Для установки других сканеров обратитесь к ",
-    "HELP_INFO_2": "документации.",
+    "DEFAULT_SCANNER_INSTALLED": "Установлен сканер по умолчанию.",
     "NO_DEFAULT_SCANNER": "Нет сканера по умолчанию"
   },
   "DISTRIBUTION": {
