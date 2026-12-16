@@ -17,9 +17,11 @@ package gc
 import (
 	"bytes"
 	"context"
+	"fmt"
 	"testing"
 
 	"github.com/docker/distribution/manifest/schema2"
+	"github.com/opencontainers/go-digest"
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/suite"
 
@@ -34,6 +36,8 @@ import (
 	"github.com/goharbor/harbor/src/pkg/artifactrash/model"
 	pkg_blob "github.com/goharbor/harbor/src/pkg/blob/models"
 	proModels "github.com/goharbor/harbor/src/pkg/project/models"
+	"github.com/goharbor/harbor/src/pkg/registry"
+	"github.com/goharbor/harbor/src/pkg/registry/interceptor/readonly"
 	htesting "github.com/goharbor/harbor/src/testing"
 	artifacttesting "github.com/goharbor/harbor/src/testing/controller/artifact"
 	projecttesting "github.com/goharbor/harbor/src/testing/controller/project"
@@ -41,6 +45,7 @@ import (
 	"github.com/goharbor/harbor/src/testing/mock"
 	trashtesting "github.com/goharbor/harbor/src/testing/pkg/artifactrash"
 	"github.com/goharbor/harbor/src/testing/pkg/blob"
+	registrytesting "github.com/goharbor/harbor/src/testing/pkg/registry"
 	"github.com/goharbor/harbor/src/testing/registryctl"
 )
 
@@ -401,6 +406,53 @@ func (suite *gcTestSuite) TestSweep() {
 
 	mock.OnAnything(gc.registryCtlClient, "DeleteBlob").Return(nil)
 	suite.Nil(gc.sweep(ctx))
+}
+
+func TestSweepStopsOnWrappedReadOnlyError(t *testing.T) {
+	for _, operation := range []string{"blob", "manifest", "tag"} {
+		t.Run(operation, func(t *testing.T) {
+			ctx := &mockjobservice.MockJobContext{}
+			ctx.On("GetLogger").Return(&mockjobservice.MockJobLogger{})
+			ctx.On("OPCommand").Return(job.NilCommand, false)
+			blobs := &blob.Manager{}
+			mock.OnAnything(blobs, "UpdateBlobStatus").Return(int64(1), nil).Twice()
+			client := &registryctl.Client{}
+			candidate := &pkg_blob.Blob{ID: 1, Digest: digest.FromString("candidate").String(), ContentType: schema2.MediaTypeLayer}
+			gc := &GarbageCollector{
+				blobMgr:           blobs,
+				registryCtlClient: client,
+				deleteSet:         []*pkg_blob.Blob{candidate},
+				workers:           1,
+			}
+			const repo = "project/repository"
+			wrapped := fmt.Errorf("registry response: %w", readonly.Err)
+			if operation != "blob" {
+				candidate.ContentType = schema2.MediaTypeManifest
+				gc.trashedArts = map[string][]model.ArtifactTrash{
+					candidate.Digest: {{RepositoryName: repo, Digest: candidate.Digest}},
+				}
+			}
+			switch operation {
+			case "blob":
+				client.On("DeleteBlob", candidate.Digest).Return(wrapped).Once()
+			case "manifest":
+				client.On("DeleteManifest", repo, candidate.Digest).Return(wrapped).Once()
+			case "tag":
+				gc.deleteTag = true
+				oldClient := registry.Cli
+				defer func() { registry.Cli = oldClient }()
+				api := &registrytesting.Client{}
+				registry.Cli = api
+				api.On("ManifestExist", repo, candidate.Digest).Return(true, nil, nil).Once()
+				api.On("DeleteManifest", repo, candidate.Digest).Return(wrapped).Once()
+				defer api.AssertExpectations(t)
+			}
+			assert.ErrorIs(t, gc.sweep(ctx), readonly.Err)
+			assert.Equal(t, pkg_blob.StatusDeleteFailed, candidate.Status)
+			blobs.AssertExpectations(t)
+			client.AssertExpectations(t)
+		})
+	}
 }
 
 func (suite *gcTestSuite) TestSweepBlobNotFound() {
