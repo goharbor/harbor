@@ -97,8 +97,8 @@ func (h *scanHandler) PostScan(ctx job.Context, sr *v1.ScanRequest, _ *scanModel
 		scanReq.Registry = &reg
 		scanReq.Registry.URL = strings.TrimSpace(scanReq.Registry.URL)
 		lowerURL := strings.ToLower(scanReq.Registry.URL)
-		if strings.HasPrefix(lowerURL, "http://") {
-			scanReq.Registry.Insecure = true
+		scanReq.Registry.Insecure = strings.HasPrefix(lowerURL, "http://")
+		if scanReq.Registry.Insecure {
 			scanReq.Registry.URL = scanReq.Registry.URL[len("http://"):]
 		} else if strings.HasPrefix(lowerURL, "https://") {
 			scanReq.Registry.URL = scanReq.Registry.URL[len("https://"):]

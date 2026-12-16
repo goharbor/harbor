@@ -185,14 +185,16 @@ func (suite *SBOMTestSuite) TestPostScan() {
 	ctx.On("GetLogger").Return(&jobservice.MockJobLogger{})
 
 	cases := []struct {
-		url          string
-		expectedURL  string
-		expectedInsc bool
+		url             string
+		expectedURL     string
+		initialInsecure bool
+		expectedInsc    bool
 	}{
 		{
-			url:          "myregistry.example.com",
-			expectedURL:  "myregistry.example.com",
-			expectedInsc: false,
+			url:             "myregistry.example.com",
+			initialInsecure: true,
+			expectedURL:     "myregistry.example.com",
+			expectedInsc:    false,
 		},
 		{
 			url:          "http://myregistry.example.com",
@@ -215,16 +217,18 @@ func (suite *SBOMTestSuite) TestPostScan() {
 			expectedInsc: false,
 		},
 		{
-			url:          "HTTPS://MYREGISTRY.EXAMPLE.COM/",
-			expectedURL:  "MYREGISTRY.EXAMPLE.COM",
-			expectedInsc: false,
+			url:             "HTTPS://MYREGISTRY.EXAMPLE.COM/",
+			initialInsecure: true,
+			expectedURL:     "MYREGISTRY.EXAMPLE.COM",
+			expectedInsc:    false,
 		},
 	}
 
 	for _, tc := range cases {
 		req := &v1.ScanRequest{
 			Registry: &v1.Registry{
-				URL: tc.url,
+				URL:      tc.url,
+				Insecure: tc.initialInsecure,
 			},
 			Artifact: &v1.Artifact{
 				Repository: "library/nosql",
@@ -235,6 +239,8 @@ func (suite *SBOMTestSuite) TestPostScan() {
 		suite.Require().NotEmpty(accessory)
 		suite.Equal(tc.expectedURL, lastScanRep.Registry.URL)
 		suite.Equal(tc.expectedInsc, lastScanRep.Registry.Insecure)
+		suite.Equal(tc.url, req.Registry.URL)
+		suite.Equal(tc.initialInsecure, req.Registry.Insecure)
 	}
 
 	// empty or trimmed empty registry returns error
