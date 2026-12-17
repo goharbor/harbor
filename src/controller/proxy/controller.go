@@ -100,7 +100,7 @@ func ControllerInstance() Controller {
 func (c *controller) EnsureTag(ctx context.Context, art lib.ArtifactInfo, tagName string) error {
 	// search the digest in cache and query with trimmed digest
 	var trimmedDigest string
-	err := c.cache.Fetch(ctx, TrimmedManifestlist+art.Digest, &trimmedDigest)
+	err := c.cache.Fetch(ctx, trimmedKey(art.Repository, art.Digest), &trimmedDigest)
 	if errors.Is(err, cache.ErrNotFound) { // nolint:revive
 		// skip to update digest, continue
 	} else if err != nil {

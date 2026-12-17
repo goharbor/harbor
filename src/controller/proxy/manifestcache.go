@@ -16,8 +16,11 @@ package proxy
 
 import (
 	"context"
+	"crypto/rand"
 	"errors"
 	"fmt"
+	"hash/maphash"
+	"sync"
 	"time"
 
 	"github.com/docker/distribution"
@@ -28,6 +31,7 @@ import (
 
 	"github.com/goharbor/harbor/src/lib"
 	libCache "github.com/goharbor/harbor/src/lib/cache"
+	redisCache "github.com/goharbor/harbor/src/lib/cache/redis"
 	"github.com/goharbor/harbor/src/lib/log"
 )
 
@@ -99,37 +103,56 @@ func (m *ManifestListCache) CacheContent(ctx context.Context, _ string, man dist
 	}
 }
 
-// cacheTrimmedDigest - cache the change Trimmed Digest for controller.EnsureTag when digest is changed
-func (m *ManifestListCache) cacheTrimmedDigest(ctx context.Context, originDig string, newDig string) {
-	if m.cache == nil || len(originDig) == 0 {
-		return
-	}
-	key := TrimmedManifestlist + originDig
-	err := m.cache.Save(ctx, key, newDig)
-	if err != nil {
-		log.Warningf("failed to cache the trimmed manifest, err %v", err)
-		return
-	}
-	log.Debugf("Saved key:%v, value:%v", key, newDig)
+func trimmedKey(repo, parent string) string {
+	return TrimmedManifestlist + repo + ":" + parent
 }
 
-func (m *ManifestListCache) getTrimmedDigest(ctx context.Context, originDig string) (string, error) {
-	if m.cache == nil || len(originDig) == 0 {
-		return "", nil
-	}
-	var trimmedDigest string
-	err := m.cache.Fetch(ctx, TrimmedManifestlist+originDig, &trimmedDigest)
-	if errors.Is(err, libCache.ErrNotFound) {
-		return "", nil
-	}
-	if err != nil {
-		return "", err
-	}
-	return trimmedDigest, nil
+func pendingManifestListKey(repo, child, parent, tag string) string {
+	return pendingManifestList + repo + ":" + child + ":" + parent + ":" + tag
 }
 
-func pendingManifestListKey(repo string, childDigest string, parentDigest string) string {
-	return pendingManifestList + repo + ":" + childDigest + ":" + parentDigest
+func currentParentKey(art lib.ArtifactInfo) string {
+	return "manifestlistcurrent:" + art.Repository + ":" + art.Tag
+}
+
+// Serialize dependency snapshots and publication across Core replicas.
+// The memory backend only needs process-local exclusion.
+var publicationLocks [256]sync.Mutex
+var publicationSeed = maphash.MakeSeed()
+
+func (m *ManifestListCache) lockPublication(ctx context.Context, repo string) (func(), error) {
+	c, ok := m.cache.(*redisCache.Cache)
+	if !ok {
+		lock := &publicationLocks[maphash.String(publicationSeed, repo)%uint64(len(publicationLocks))]
+		lock.Lock()
+		return lock.Unlock, nil
+	}
+	key := "harbor:proxy:publish:" + repo
+	token := rand.Text()
+	const lease = 2 * time.Minute
+	wait, cancel := context.WithTimeout(ctx, lease)
+	defer cancel()
+	for {
+		acquired, err := c.Client.SetNX(wait, key, token, lease).Result()
+		if err != nil {
+			return nil, err
+		}
+		if acquired {
+			return func() {
+				release, stop := context.WithTimeout(context.WithoutCancel(ctx), 3*time.Second)
+				defer stop()
+				const unlock = `if redis.call("get",KEYS[1]) == ARGV[1] then return redis.call("del",KEYS[1]) end return 0`
+				if err := c.Client.Eval(release, unlock, []string{key}, token).Err(); err != nil {
+					log.Warningf("failed to release proxy publication lock for %s: %v", repo, err)
+				}
+			}, nil
+		}
+		select {
+		case <-wait.Done():
+			return nil, wait.Err()
+		case <-time.After(100 * time.Millisecond):
+		}
+	}
 }
 
 func (m *ManifestListCache) registerPendingManifestList(ctx context.Context, art lib.ArtifactInfo, man distribution.Manifest, contentType string) {
@@ -149,7 +172,7 @@ func (m *ManifestListCache) registerPendingManifestList(ctx context.Context, art
 		Payload:     payload,
 	}
 	for _, ref := range man.References() {
-		key := pendingManifestListKey(art.Repository, string(ref.Digest), art.Digest)
+		key := pendingManifestListKey(art.Repository, string(ref.Digest), art.Digest, art.Tag)
 		if err := m.cache.Save(ctx, key, state, manifestListCacheInterval); err != nil {
 			log.Errorf("failed to save pending manifest list, key %v, error %v", key, err)
 		}
@@ -161,7 +184,7 @@ func (m *ManifestListCache) deletePendingManifestList(ctx context.Context, art l
 		return
 	}
 	for _, ref := range man.References() {
-		key := pendingManifestListKey(art.Repository, string(ref.Digest), art.Digest)
+		key := pendingManifestListKey(art.Repository, string(ref.Digest), art.Digest, art.Tag)
 		if err := m.cache.Delete(ctx, key); err != nil {
 			log.Warningf("failed to delete pending manifest list, key %v, error %v", key, err)
 		}
@@ -192,7 +215,7 @@ func (m *ManifestListCache) reconcilePendingManifestLists(ctx context.Context, r
 			continue
 		}
 		art := lib.ArtifactInfo{Repository: state.Repository, Digest: state.Digest, Tag: state.Tag}
-		if err := m.push(ctx, art, man, state.ContentType); err != nil {
+		if err := m.publish(ctx, art, man, state.ContentType, false); err != nil {
 			log.Errorf("failed to reconcile pending manifest list, key %v, error %v", key, err)
 		}
 	}
@@ -218,27 +241,65 @@ func (m *ManifestListCache) updateManifestList(ctx context.Context, repo string,
 }
 
 func (m *ManifestListCache) push(ctx context.Context, art lib.ArtifactInfo, man distribution.Manifest, contentType string) error {
-	// For manifest list, it might include some different manifest
-	// it will wait and check for 30 mins, if all depend manifests are ready then push it
-	// if time exceed, then push a updated manifest list which contains existing manifest
-	repo := art.Repository
-	reference := getReference(art)
-	var newMan distribution.Manifest
-	var err error
-	for range maxManifestListWait {
-		log.Debugf("waiting for the manifest ready, repo %v, tag:%v", repo, reference)
-		time.Sleep(time.Duration(sleepIntervalSec) * time.Second)
-		newMan, err = m.updateManifestList(ctx, repo, man)
+	if art.Tag != "" {
+		unlock, err := m.lockPublication(ctx, art.Repository)
 		if err != nil {
 			return err
 		}
-		if len(newMan.References()) == len(man.References()) {
+		err = m.cache.Save(ctx, currentParentKey(art), art.Digest, manifestListCacheInterval)
+		unlock()
+		if err != nil {
+			return err
+		}
+	}
+	// Only the initial pull waits. Never sleep while holding the publication lock.
+	for i := 0; i < maxManifestListWait; i++ {
+		select {
+		case <-ctx.Done():
+			return ctx.Err()
+		case <-time.After(time.Duration(sleepIntervalSec) * time.Second):
+		}
+		if i+1 == maxManifestListWait {
+			break
+		}
+		ready, err := m.updateManifestList(ctx, art.Repository, man)
+		if err != nil {
+			return err
+		}
+		if len(ready.References()) == len(man.References()) {
 			break
 		}
 	}
-	if len(newMan.References()) == 0 {
+	return m.publish(ctx, art, man, contentType, true)
+}
+
+func (m *ManifestListCache) publish(ctx context.Context, art lib.ArtifactInfo, man distribution.Manifest, contentType string, initial bool) error {
+	repo := art.Repository
+	unlock, err := m.lockPublication(ctx, repo)
+	if err != nil {
+		return err
+	}
+	defer unlock()
+	if art.Tag != "" {
+		var current string
+		if err := m.cache.Fetch(ctx, currentParentKey(art), &current); err != nil {
+			return err
+		}
+		if current != art.Digest {
+			m.deletePendingManifestList(ctx, art, man)
+			return nil
+		}
+	}
+	// Register before the snapshot. A concurrent child either appears in
+	// this read or observes its pending key and queues behind us.
+	if initial {
 		m.registerPendingManifestList(ctx, art, man, contentType)
-		log.Debugf("manifest list is pending because no child manifest is ready yet, repository: %v, reference: %v", repo, reference)
+	}
+	newMan, err := m.updateManifestList(ctx, repo, man)
+	if err != nil {
+		return err
+	}
+	if len(newMan.References()) == 0 {
 		return nil
 	}
 	_, pl, err := newMan.Payload()
@@ -248,11 +309,6 @@ func (m *ManifestListCache) push(ctx context.Context, art lib.ArtifactInfo, man 
 	}
 	log.Debugf("The manifest list payload: %v", string(pl))
 	newDig := digest.FromBytes(pl)
-	previousTrimmedDigest, err := m.getTrimmedDigest(ctx, art.Digest)
-	if err != nil {
-		return err
-	}
-	m.cacheTrimmedDigest(ctx, art.Digest, string(newDig))
 	err = m.local.PushManifest(repo, string(newDig), newMan)
 	if err != nil {
 		log.Errorf("failed to push manifest list, error: %v", err)
@@ -265,15 +321,12 @@ func (m *ManifestListCache) push(ctx context.Context, art lib.ArtifactInfo, man 
 			return err
 		}
 	}
-	if len(newMan.References()) < len(man.References()) {
-		m.registerPendingManifestList(ctx, art, man, contentType)
-		log.Debugf("push manifest list partially, repository: %v, reference: %v, digest: %v", repo, reference, newDig)
-	} else {
-		m.deletePendingManifestList(ctx, art, man)
-		log.Debugf("push manifest list successfully, repository: %v, reference: %v, digest: %v", repo, reference, newDig)
+	// Other tags may still reference older digests. Leave reclamation to GC.
+	if err := m.cache.Save(ctx, trimmedKey(repo, art.Digest), string(newDig)); err != nil {
+		return err
 	}
-	if len(previousTrimmedDigest) > 0 && previousTrimmedDigest != string(newDig) {
-		m.local.DeleteManifest(repo, previousTrimmedDigest)
+	if len(newMan.References()) == len(man.References()) {
+		m.deletePendingManifestList(ctx, art, man)
 	}
 	log.Debug("update artifact pull time to avoid it is removed by GC before the manifest list is pushed to local")
 	artForPullTime := lib.ArtifactInfo{Repository: repo, Digest: string(newDig), Tag: art.Tag}
@@ -315,7 +368,7 @@ func (m *ManifestCache) CacheContent(ctx context.Context, remoteRepo string, man
 		}
 	}
 
-	digestAvailable, err := m.push(art, man)
+	digestAvailable, err := m.push(ctx, art, man)
 	if err != nil {
 		log.Errorf("error occurred on manifest push to local: %v", err)
 		if !digestAvailable {
@@ -327,7 +380,7 @@ func (m *ManifestCache) CacheContent(ctx context.Context, remoteRepo string, man
 	}
 }
 
-func (m *ManifestCache) push(art lib.ArtifactInfo, man distribution.Manifest) (bool, error) {
+func (m *ManifestCache) push(ctx context.Context, art lib.ArtifactInfo, man distribution.Manifest) (bool, error) {
 	errs := []error{}
 	digestAvailable := false
 	if len(art.Digest) > 0 {
@@ -340,7 +393,7 @@ func (m *ManifestCache) push(art lib.ArtifactInfo, man distribution.Manifest) (b
 		}
 	}
 	if len(art.Tag) > 0 {
-		err := m.local.PushManifest(art.Repository, art.Tag, man)
+		err := m.pushTag(ctx, art, man)
 		if err != nil {
 			log.Errorf("failed to push manifest referencing tag, tag: %v, digest: %v, error %v", art.Tag, art.Digest, err)
 			errs = append(errs, err)
@@ -359,4 +412,21 @@ func (m *ManifestCache) putBlobToLocal(remoteRepo string, localRepo string, desc
 	defer bReader.Close()
 	err = m.local.PushBlob(localRepo, desc, bReader)
 	return err
+}
+
+// A tag may move from an index to a single-platform manifest. Invalidate
+// pending index replays while publishing that tag under the same lock.
+func (m *ManifestCache) pushTag(ctx context.Context, art lib.ArtifactInfo, man distribution.Manifest) error {
+	lists := m.manifestListCache
+	if lists != nil && lists.cache != nil {
+		unlock, err := lists.lockPublication(ctx, art.Repository)
+		if err != nil {
+			return err
+		}
+		defer unlock()
+		if err := lists.cache.Save(ctx, currentParentKey(art), art.Digest, manifestListCacheInterval); err != nil {
+			return err
+		}
+	}
+	return m.local.PushManifest(art.Repository, art.Tag, man)
 }

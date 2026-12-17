@@ -19,12 +19,14 @@ import (
 	"fmt"
 	"io"
 	"testing"
+	"time"
 
 	"github.com/docker/distribution"
 	"github.com/docker/distribution/manifest/manifestlist"
 	"github.com/docker/distribution/manifest/schema2"
 	"github.com/opencontainers/go-digest"
 	ocispec "github.com/opencontainers/image-spec/specs-go/v1"
+	"github.com/redis/go-redis/v9"
 	testifymock "github.com/stretchr/testify/mock"
 	"github.com/stretchr/testify/suite"
 
@@ -32,6 +34,7 @@ import (
 	"github.com/goharbor/harbor/src/lib"
 	libCache "github.com/goharbor/harbor/src/lib/cache"
 	cacheMemory "github.com/goharbor/harbor/src/lib/cache/memory"
+	redisCache "github.com/goharbor/harbor/src/lib/cache/redis"
 	"github.com/goharbor/harbor/src/testing/mock"
 
 	v1 "github.com/opencontainers/image-spec/specs-go/v1"
@@ -262,14 +265,14 @@ func (suite *CacheTestSuite) TestPushManifestList_RegistersPendingWhenChildrenMi
 
 	for _, childDigest := range []string{amdDig, armDig} {
 		var state pendingManifestListState
-		err = suite.mListCache.cache.Fetch(ctx, pendingManifestListKey(repo, childDigest, parentDigest), &state)
+		err = suite.mListCache.cache.Fetch(ctx, pendingManifestListKey(repo, childDigest, parentDigest, "latest"), &state)
 		suite.Require().NoError(err)
 		suite.Equal(repo, state.Repository)
 		suite.Equal(parentDigest, state.Digest)
 		suite.Equal("latest", state.Tag)
 	}
-	trimmedKey := TrimmedManifestlist + parentDigest
-	err = suite.mListCache.cache.Fetch(ctx, trimmedKey, new(string))
+	key := trimmedKey(repo, parentDigest)
+	err = suite.mListCache.cache.Fetch(ctx, key, new(string))
 	suite.ErrorIs(err, libCache.ErrNotFound)
 }
 
@@ -316,13 +319,6 @@ func (suite *CacheTestSuite) TestManifestListCache_CacheContent_CachesPayloadAnd
 	suite.Equal(payload, cachedPayload)
 }
 
-func (suite *CacheTestSuite) TestGetTrimmedDigest_NotFound() {
-	ctx := context.Background()
-	digest, err := suite.mListCache.getTrimmedDigest(ctx, "sha256:missing")
-	suite.Require().NoError(err)
-	suite.Empty(digest)
-}
-
 func (suite *CacheTestSuite) TestUpdateManifestList_UnsupportedType() {
 	ctx := context.Background()
 	_, err := suite.mListCache.updateManifestList(ctx, "library/hello-world", &failingManifest{})
@@ -334,7 +330,7 @@ func (suite *CacheTestSuite) TestManifestListCache_ReconcilePendingManifestLists
 	repo := "library/hello-world"
 	childDigest := "sha256:1a9ec845ee94c202b2d5da74a24f0ed2058318bfa9879fa541efaecba272e86b"
 	parentDigest := "sha256:92c7f9c92844bbbb5d0a101b22f7c2a7949e40f8ea90c8b3bc396879d95e899a"
-	err := suite.mListCache.cache.Save(ctx, pendingManifestListKey(repo, childDigest, parentDigest), pendingManifestListState{
+	err := suite.mListCache.cache.Save(ctx, pendingManifestListKey(repo, childDigest, parentDigest, "latest"), pendingManifestListState{
 		Repository:  repo,
 		Digest:      parentDigest,
 		Tag:         "latest",
@@ -345,7 +341,7 @@ func (suite *CacheTestSuite) TestManifestListCache_ReconcilePendingManifestLists
 	suite.mListCache.reconcilePendingManifestLists(ctx, repo, childDigest)
 
 	var state pendingManifestListState
-	err = suite.mListCache.cache.Fetch(ctx, pendingManifestListKey(repo, childDigest, parentDigest), &state)
+	err = suite.mListCache.cache.Fetch(ctx, pendingManifestListKey(repo, childDigest, parentDigest, "latest"), &state)
 	suite.Require().NoError(err)
 }
 
@@ -399,13 +395,13 @@ func (suite *CacheTestSuite) TestManifestCache_ReconcilesPendingManifestList() {
 	mCache.CacheContent(ctx, repo, childManifest, childArt, nil, "")
 
 	var cachedTrimmed string
-	err = cache.Fetch(ctx, TrimmedManifestlist+parentDigest, &cachedTrimmed)
+	err = cache.Fetch(ctx, trimmedKey(repo, parentDigest), &cachedTrimmed)
 	suite.Require().NoError(err)
 	suite.Equal(trimmedDigest, cachedTrimmed)
 
 	for _, childDigest := range []string{amdDig, armDig} {
 		var state pendingManifestListState
-		err = cache.Fetch(ctx, pendingManifestListKey(repo, childDigest, parentDigest), &state)
+		err = cache.Fetch(ctx, pendingManifestListKey(repo, childDigest, parentDigest, "latest"), &state)
 		suite.Require().NoError(err)
 		suite.Equal(parentDigest, state.Digest)
 		suite.Equal("latest", state.Tag)
@@ -414,7 +410,7 @@ func (suite *CacheTestSuite) TestManifestCache_ReconcilesPendingManifestList() {
 	local.AssertExpectations(suite.T())
 }
 
-func (suite *CacheTestSuite) TestPushManifestList_DeletesPreviousTrimmedDigest() {
+func (suite *CacheTestSuite) TestPushManifestList_PreservesPreviousTrimmedDigest() {
 	ctx := context.Background()
 	repo := "library/hello-world"
 	firstDig := "sha256:1a9ec845ee94c202b2d5da74a24f0ed2058318bfa9879fa541efaecba272e86b"
@@ -440,7 +436,8 @@ func (suite *CacheTestSuite) TestPushManifestList_DeletesPreviousTrimmedDigest()
 	err = suite.mListCache.push(ctx, lib.ArtifactInfo{Repository: repo, Digest: parentDigest, Tag: "latest"}, manList, manifestlist.MediaTypeManifestList)
 	suite.Require().NoError(err)
 
-	trimmedDigest, err := suite.mListCache.getTrimmedDigest(ctx, parentDigest)
+	var trimmedDigest string
+	err = suite.mListCache.cache.Fetch(ctx, trimmedKey(repo, parentDigest), &trimmedDigest)
 	suite.Require().NoError(err)
 	suite.Equal(firstTrimmedDigest, trimmedDigest)
 
@@ -450,11 +447,11 @@ func (suite *CacheTestSuite) TestPushManifestList_DeletesPreviousTrimmedDigest()
 	suite.local.On("PushManifest", repo, parentDigest, mock.Anything).Return(nil).Once()
 	suite.local.On("PushManifest", repo, "latest", mock.Anything).Return(nil).Once()
 	suite.local.On("UpdatePullTime", ctx, lib.ArtifactInfo{Repository: repo, Digest: parentDigest, Tag: "latest"}).Return(nil).Once()
-	suite.local.On("DeleteManifest", repo, firstTrimmedDigest).Once()
+
 	err = suite.mListCache.push(ctx, lib.ArtifactInfo{Repository: repo, Digest: parentDigest, Tag: "latest"}, manList, manifestlist.MediaTypeManifestList)
 	suite.Require().NoError(err)
 
-	trimmedDigest, err = suite.mListCache.getTrimmedDigest(ctx, parentDigest)
+	err = suite.mListCache.cache.Fetch(ctx, trimmedKey(repo, parentDigest), &trimmedDigest)
 	suite.Require().NoError(err)
 	suite.Equal(parentDigest, trimmedDigest)
 }
@@ -503,7 +500,7 @@ func (suite *CacheTestSuite) TestManifestCache_ReconcilesPendingWhenDigestPushSu
 	mCache.CacheContent(ctx, repo, childManifest, lib.ArtifactInfo{Repository: repo, Digest: childDigest, Tag: "linux-amd64"}, nil, "")
 
 	var cachedTrimmed string
-	err = cache.Fetch(ctx, TrimmedManifestlist+parentDigest, &cachedTrimmed)
+	err = cache.Fetch(ctx, trimmedKey(repo, parentDigest), &cachedTrimmed)
 	suite.Require().NoError(err)
 	suite.Equal(trimmedDigest, cachedTrimmed)
 	local.AssertExpectations(suite.T())
@@ -604,7 +601,7 @@ func (suite *CacheTestSuite) TestManifestCache_push_succeeds() {
 	suite.local.On("PushManifest", artInfo.Repository, artInfo.Digest, man).Once().Return(nil)
 	suite.local.On("PushManifest", artInfo.Repository, artInfo.Tag, man).Once().Return(nil)
 
-	_, err = suite.mCache.push(artInfo, man)
+	_, err = suite.mCache.push(context.Background(), artInfo, man)
 	suite.Assert().NoError(err)
 }
 
@@ -628,7 +625,7 @@ func (suite *CacheTestSuite) TestManifestCache_push_fails() {
 	suite.local.On("PushManifest", artInfo.Repository, artInfo.Digest, man).Once().Return(digestErr)
 	suite.local.On("PushManifest", artInfo.Repository, artInfo.Tag, man).Once().Return(tagErr)
 
-	_, err = suite.mCache.push(artInfo, man)
+	_, err = suite.mCache.push(context.Background(), artInfo, man)
 	suite.Assert().Error(err)
 	wrappedErr, isWrappedErr := err.(interface{ Unwrap() []error })
 	suite.Assert().True(isWrappedErr)
@@ -640,4 +637,160 @@ func (suite *CacheTestSuite) TestManifestCache_push_fails() {
 
 func TestCacheTestSuite(t *testing.T) {
 	suite.Run(t, &CacheTestSuite{})
+}
+
+func (suite *CacheTestSuite) TestDelayedPartialIndexCannotReplaceCompleteTag() {
+	ctx := context.Background()
+	repo := "library/race"
+	child := func(arch string) manifestlist.ManifestDescriptor {
+		return manifestlist.ManifestDescriptor{
+			Descriptor: distribution.Descriptor{Digest: digest.FromString(arch), Size: 3253, MediaType: schema2.MediaTypeManifest},
+			Platform:   manifestlist.PlatformSpec{Architecture: arch, OS: "linux"},
+		}
+	}
+	amd, arm := child("amd64"), child("arm64")
+	index := buildTestManifestList(amd, arm)
+	_, payload, err := index.Payload()
+	suite.Require().NoError(err)
+	parent := lib.ArtifactInfo{Repository: repo, Digest: string(digest.FromBytes(payload)), Tag: "latest"}
+	seen, release := make(chan struct{}), make(chan struct{})
+	armRef := lib.ArtifactInfo{Repository: repo, Digest: string(arm.Digest)}
+	// Delay the first miss while another worker tries to publish a complete index.
+	suite.local.On("GetManifest", ctx, armRef).Return(nil, nil).Once().Run(func(_ testifymock.Arguments) { close(seen); <-release })
+	suite.local.On("GetManifest", ctx, testifymock.Anything).Return(&artifact.Artifact{}, nil)
+	suite.local.On("PushManifest", repo, testifymock.Anything, testifymock.Anything).Return(nil)
+	suite.local.On("UpdatePullTime", ctx, testifymock.Anything).Return(nil)
+
+	push := func() error { return suite.mListCache.push(ctx, parent, index, manifestlist.MediaTypeManifestList) }
+	done := make(chan error, 2)
+	go func() { done <- push() }()
+	select {
+	case <-seen:
+	case <-time.After(5 * time.Second):
+		close(release)
+		suite.T().Fatal("first lookup never reached barrier")
+	}
+	go func() { done <- push() }()
+	var first error
+	select {
+	case first = <-done:
+		close(release)
+	case <-time.After(100 * time.Millisecond):
+		// A serialized implementation may block the second writer.
+		close(release)
+		first = <-done
+	}
+	second := <-done
+	suite.Require().NoError(first)
+	suite.Require().NoError(second)
+	var last distribution.Manifest
+	for _, call := range suite.local.Calls {
+		if call.Method == "PushManifest" && call.Arguments.String(1) == parent.Tag {
+			last = call.Arguments.Get(2).(distribution.Manifest)
+		}
+	}
+	suite.Require().NotNil(last)
+	suite.Equal(index.References(), last.References(), "latest must retain both platforms")
+	suite.local.AssertNotCalled(suite.T(), "DeleteManifest", repo, mock.Anything)
+}
+
+func (suite *CacheTestSuite) TestPendingTagAliasesAndMovedTag() {
+	ctx := context.Background()
+	repo := "library/aliases"
+	child := digest.FromString("amd64")
+	index := buildTestManifestList(manifestlist.ManifestDescriptor{Descriptor: distribution.Descriptor{Digest: child, Size: 1, MediaType: schema2.MediaTypeManifest}})
+	ct, payload, err := index.Payload()
+	suite.Require().NoError(err)
+	parent := lib.ArtifactInfo{Repository: repo, Digest: string(digest.FromBytes(payload))}
+	m := suite.mListCache
+	suite.local.On("GetManifest", ctx, mock.Anything).Return(nil, nil).Times(3)
+	tags := []string{"latest", "stable", "v1"}
+	for _, tag := range tags {
+		parent.Tag = tag
+		suite.Require().NoError(m.push(ctx, parent, index, ct))
+		suite.True(m.cache.Contains(ctx, pendingManifestListKey(repo, string(child), parent.Digest, tag)))
+	}
+	parent.Tag = "latest"
+	suite.Require().NoError(m.cache.Save(ctx, currentParentKey(parent), string(digest.FromString("replacement"))))
+	suite.local.On("GetManifest", ctx, mock.Anything).Return(&artifact.Artifact{}, nil).Twice()
+	suite.local.On("PushManifest", repo, parent.Digest, mock.Anything).Return(nil).Twice()
+	for _, tag := range tags[1:] {
+		suite.local.On("PushManifest", repo, tag, mock.Anything).Return(nil).Once()
+	}
+	suite.local.On("UpdatePullTime", ctx, mock.Anything).Return(nil).Twice()
+	m.reconcilePendingManifestLists(ctx, repo, string(child))
+	for _, tag := range tags {
+		suite.False(m.cache.Contains(ctx, pendingManifestListKey(repo, string(child), parent.Digest, tag)))
+	}
+	suite.False(m.cache.Contains(ctx, trimmedKey("library/other", parent.Digest)))
+	suite.local.AssertExpectations(suite.T())
+}
+
+func (suite *CacheTestSuite) TestFailedTagPublicationCanRetry() {
+	ctx := context.Background()
+	child := digest.FromString("arm64")
+	index := buildTestManifestList(manifestlist.ManifestDescriptor{Descriptor: distribution.Descriptor{Digest: child, Size: 1, MediaType: schema2.MediaTypeManifest}})
+	ct, payload, err := index.Payload()
+	suite.Require().NoError(err)
+	parent := lib.ArtifactInfo{Repository: "library/retry", Digest: string(digest.FromBytes(payload)), Tag: "stable"}
+	m := suite.mListCache
+	key := pendingManifestListKey(parent.Repository, string(child), parent.Digest, parent.Tag)
+	suite.local.On("GetManifest", ctx, mock.Anything).Return(&artifact.Artifact{}, nil).Twice()
+	suite.local.On("PushManifest", parent.Repository, parent.Digest, mock.Anything).Return(nil).Twice()
+	suite.local.On("PushManifest", parent.Repository, parent.Tag, mock.Anything).Return(fmt.Errorf("tag unavailable")).Once()
+	suite.Require().Error(m.push(ctx, parent, index, ct))
+	suite.True(m.cache.Contains(ctx, key))
+	suite.False(m.cache.Contains(ctx, trimmedKey(parent.Repository, parent.Digest)))
+	suite.local.On("PushManifest", parent.Repository, parent.Tag, mock.Anything).Return(nil).Once()
+	suite.local.On("UpdatePullTime", ctx, mock.Anything).Return(nil).Once()
+	m.reconcilePendingManifestLists(ctx, parent.Repository, string(child))
+	suite.False(m.cache.Contains(ctx, key))
+	suite.True(m.cache.Contains(ctx, trimmedKey(parent.Repository, parent.Digest)))
+	suite.local.AssertExpectations(suite.T())
+}
+
+// Exercise the production Redis command path without a live server.
+type publicationHook struct {
+	redis.Hook
+	process redis.ProcessHook
+}
+
+func (h publicationHook) DialHook(next redis.DialHook) redis.DialHook { return next }
+func (h publicationHook) ProcessPipelineHook(next redis.ProcessPipelineHook) redis.ProcessPipelineHook {
+	return next
+}
+func (h publicationHook) ProcessHook(redis.ProcessHook) redis.ProcessHook { return h.process }
+
+func (suite *CacheTestSuite) TestPublicationLockOwnership() {
+	client := redis.NewClient(&redis.Options{})
+	defer client.Close()
+	ctx, cancel := context.WithCancel(context.Background())
+	defer cancel()
+	var owner string
+	var released bool
+	client.AddHook(publicationHook{process: func(ctx context.Context, cmd redis.Cmder) error {
+		args := cmd.Args()
+		switch cmd.Name() {
+		case "set":
+			suite.Equal("harbor:proxy:publish:library/test", args[1])
+			suite.Equal("nx", args[len(args)-1])
+			owner = args[2].(string)
+			cmd.(*redis.BoolCmd).SetVal(true)
+		case "eval":
+			suite.NoError(ctx.Err())
+			suite.Equal("harbor:proxy:publish:library/test", args[3])
+			suite.Equal(owner, args[4])
+			released = true
+		default:
+			return fmt.Errorf("unexpected command %s", cmd.Name())
+		}
+		return nil
+	}})
+	m := ManifestListCache{cache: &redisCache.Cache{Client: client}}
+	unlock, err := m.lockPublication(ctx, "library/test")
+	suite.Require().NoError(err)
+	suite.NotEmpty(owner)
+	cancel()
+	unlock()
+	suite.True(released)
 }
