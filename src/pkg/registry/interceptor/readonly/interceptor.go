@@ -20,9 +20,11 @@ import (
 	"net/http"
 	"time"
 
+	"github.com/goharbor/harbor/src/common"
 	"github.com/goharbor/harbor/src/lib/cache"
 	"github.com/goharbor/harbor/src/lib/cache/memory"
 	"github.com/goharbor/harbor/src/lib/config"
+	"github.com/goharbor/harbor/src/lib/orm"
 	itcp "github.com/goharbor/harbor/src/pkg/registry/interceptor"
 )
 
@@ -39,11 +41,15 @@ func NewInterceptor() itcp.Interceptor {
 		Expiration: 5 * time.Second,
 		Codec:      cache.DefaultCodec(),
 	})
-	return &interceptor{cache: cache}
+	return &interceptor{
+		cache:    cache,
+		cloneORM: orm.Clone,
+	}
 }
 
 type interceptor struct {
-	cache cache.Cache
+	cache    cache.Cache
+	cloneORM func(context.Context) context.Context
 }
 
 func (i *interceptor) Intercept(req *http.Request) error {
@@ -76,6 +82,7 @@ func (i *interceptor) isReadOnly(ctx context.Context) (bool, error) {
 		return false, err
 	}
 
+	ctx = i.ensureORMContext(ctx)
 	// no cache, get the config via API
 	if err := config.Load(ctx); err != nil {
 		return false, err
@@ -85,4 +92,18 @@ func (i *interceptor) isReadOnly(ctx context.Context) (bool, error) {
 		return false, err
 	}
 	return isReadOnly, nil
+}
+
+func (i *interceptor) ensureORMContext(ctx context.Context) context.Context {
+	if config.DefaultCfgManager != common.DBCfgManager {
+		return ctx
+	}
+	if _, err := orm.FromContext(ctx); err == nil {
+		return ctx
+	}
+	clone := i.cloneORM
+	if clone == nil {
+		clone = orm.Clone
+	}
+	return clone(ctx)
 }
