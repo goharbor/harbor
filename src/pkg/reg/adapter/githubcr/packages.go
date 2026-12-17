@@ -19,6 +19,7 @@ import (
 	"fmt"
 	"net/http"
 	"net/url"
+	"slices"
 	"strings"
 
 	common_http "github.com/goharbor/harbor/src/common/http"
@@ -42,6 +43,7 @@ type githubPackage struct {
 // filter pattern. It lists the packages of each owner in pattern with the
 // GitHub Packages API. Then it applies the filter.
 func (a *adapter) listRepositories(pattern string) ([]string, error) {
+	pattern = strings.ToLower(pattern)
 	owners, err := ownersOf(pattern)
 	if err != nil {
 		return nil, err
@@ -77,26 +79,18 @@ func ownersOf(pattern string) ([]string, error) {
 	owner, _, _ := strings.Cut(pattern, "/")
 	owners, ok := util.IsSpecificPathComponent(owner)
 	if ok {
-		owners = uniqueCaseInsensitive(owners)
+		var uniqueAndNotEmpty []string
+		for _, o := range owners {
+			if o != "" && !slices.Contains(uniqueAndNotEmpty, o) {
+				uniqueAndNotEmpty = append(uniqueAndNotEmpty, o)
+			}
+		}
+		owners = uniqueAndNotEmpty
 	}
 	if len(owners) == 0 {
 		return nil, fmt.Errorf("the owner %q in the repository name filter %q is not valid", owner, pattern)
 	}
 	return owners, nil
-}
-
-func uniqueCaseInsensitive(owners []string) []string {
-	seen := map[string]bool{}
-	var unique []string
-	for _, owner := range owners {
-		key := strings.ToLower(owner)
-		if owner == "" || seen[key] {
-			continue
-		}
-		seen[key] = true
-		unique = append(unique, owner)
-	}
-	return unique
 }
 
 // listPackages returns the container packages of owner. It tries the org

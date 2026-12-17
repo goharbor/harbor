@@ -140,6 +140,11 @@ func Test_listRepositories(t *testing.T) {
 			pattern: "nobody/**",
 			wantErr: true,
 		},
+		{
+			name:    "mixed case owner",
+			pattern: "My-Org/apps/**",
+			want:    []string{"my-org/apps/web-ui", "my-org/apps/api", "my-org/apps/base/nginx"},
+		},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
@@ -230,7 +235,6 @@ func Test_ownersOf(t *testing.T) {
 		{pattern: "my-org", want: []string{"my-org"}},
 		{pattern: "{a,b}/apps/**", want: []string{"a", "b"}},
 		{pattern: "{my-org,my-org}/**", want: []string{"my-org"}},
-		{pattern: "{my-org,MY-ORG}/**", want: []string{"my-org"}},
 		{pattern: "{my-org,}/**", want: []string{"my-org"}},
 		{pattern: "{,}/**", wantErr: true},
 		{pattern: "*/apps", wantErr: true},
