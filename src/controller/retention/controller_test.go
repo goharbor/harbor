@@ -188,6 +188,15 @@ func (s *ControllerTestSuite) TestPolicy() {
 	s.Require().Nil(err)
 	s.Require().EqualValues("test", p1.Scope.Level)
 
+	// a policy with a Manual trigger can be updated without changing the trigger
+	p1.Trigger = &policy.Trigger{Kind: policy.TriggerKindManual}
+	s.Require().Nil(c.UpdateRetention(ctx, p1))
+	p1.Scope.Level = "project"
+	s.Require().Nil(c.UpdateRetention(ctx, p1))
+	p1, err = c.GetRetention(ctx, id)
+	s.Require().Nil(err)
+	s.Require().EqualValues("project", p1.Scope.Level)
+
 	err = c.DeleteRetention(ctx, id)
 	s.Require().Nil(err)
 
