@@ -118,7 +118,30 @@ func TestDurationType(t *testing.T) {
 	assert.Equal(t, "5m", result)
 	// test validate
 	assert.Nil(t, test.validate("5m"))
+	assert.Nil(t, test.validate("0"))
 	assert.NotNil(t, test.validate("100"))
+	assert.NotNil(t, test.validate("-5m"))
+}
+
+func TestPortType_validate(t *testing.T) {
+	test := &PortType{}
+	assert.Nil(t, test.validate("5432"))
+	assert.Nil(t, test.validate("1"))
+	assert.Nil(t, test.validate("65535"))
+	assert.NotNil(t, test.validate("0"))
+	assert.NotNil(t, test.validate("-1"))
+	assert.NotNil(t, test.validate("65536"))
+	assert.NotNil(t, test.validate("sample"))
+}
+
+func TestFloat64Type_validate(t *testing.T) {
+	test := &Float64Type{}
+	assert.Nil(t, test.validate("0.5"))
+	assert.Nil(t, test.validate("1"))
+	assert.NotNil(t, test.validate("NaN"))
+	assert.NotNil(t, test.validate("+Inf"))
+	assert.NotNil(t, test.validate("-Inf"))
+	assert.NotNil(t, test.validate("sample"))
 }
 
 func Test_parseInt64(t *testing.T) {
