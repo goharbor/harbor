@@ -36,3 +36,47 @@ func TestMethodsOfLink(t *testing.T) {
 	s := links.String()
 	assert.Equal(t, str, s)
 }
+
+func TestParseLinksWithSeparatorsInURLAndQuotedString(t *testing.T) {
+	// the Link header that Harbor returns for "?q=name=~foo,public=true&page_size=10"
+	str := `</api/v2.0/projects?page=1&page_size=10&q=name=~foo,public=true>; rel="prev" , </api/v2.0/projects?page=3&page_size=10&q=name=~foo,public=true>; rel="next"`
+	links := ParseLinks(str)
+	require.Len(t, links, 2)
+	assert.Equal(t, "/api/v2.0/projects?page=1&page_size=10&q=name=~foo,public=true", links[0].URL)
+	assert.Equal(t, "prev", links[0].Rel)
+	assert.Equal(t, "/api/v2.0/projects?page=3&page_size=10&q=name=~foo,public=true", links[1].URL)
+	assert.Equal(t, "next", links[1].Rel)
+	assert.Equal(t, str, links.String())
+
+	links = ParseLinks(`<http://example.com/a;v=1?b=2>; rel="next"; title="c, d; e"`)
+	require.Len(t, links, 1)
+	assert.Equal(t, "http://example.com/a;v=1?b=2", links[0].URL)
+	assert.Equal(t, "next", links[0].Rel)
+	assert.Equal(t, "c, d; e", links[0].Attrs["title"])
+}
+
+func TestParseLinksMalformed(t *testing.T) {
+	for _, str := range []string{
+		``,
+		`,`,
+		`<`,
+		`>`,
+		`;`,
+		`"`,
+		`<http://example.com/a`,
+		`<http://example.com/a; rel="next"`,
+		`rel="next"`,
+	} {
+		assert.Empty(t, ParseLinks(str), str)
+	}
+
+	links := ParseLinks(`<http://example.com/a>; rel="next",`)
+	require.Len(t, links, 1)
+	assert.Equal(t, "http://example.com/a", links[0].URL)
+	assert.Equal(t, "next", links[0].Rel)
+
+	links = ParseLinks(`<http://example.com/a>; title="x, <http://example.com/b>; rel="next"`)
+	require.Len(t, links, 1)
+	assert.Equal(t, "http://example.com/a", links[0].URL)
+	assert.Empty(t, links[0].Rel)
+}
