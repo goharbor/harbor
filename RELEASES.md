@@ -1,5 +1,5 @@
 # Versioning and Release
-This document describes the versioning and release process of Harbor. This document is a living document, it's contents will be updated according to each release.
+This document describes the versioning and release process of Harbor. It is a living document and is updated when the process changes.
 
 ## Releases
 Harbor releases will be versioned using dotted triples, similar to [Semantic Version](http://semver.org/). For this specific document, we will refer to the respective components of this triple as `<major>.<minor>.<patch>`. The version number may have additional information, such as "-rc1,-rc2,-rc3" to mark release candidate builds for earlier access. Such releases will be considered as "pre-releases".
@@ -8,21 +8,24 @@ Harbor releases will be versioned using dotted triples, similar to [Semantic Ver
 Major and minor releases of Harbor will be branched from `main` when the release reaches to `RC(release candidate)` state. The branch format should follow `release-<major>.<minor>.0`. For example, once the release `v1.0.0` reaches to RC, a branch will be created with the format `release-1.0.0`. When the release reaches to `GA(General Available)` state, the tag with format `v<major>.<minor>.<patch>` and should be made with the command `git tag -s v<major>.<minor>.<patch>`. The release cadence is around 3 months, might be adjusted based on open source events, but will communicate it clearly.
 
 ### Patch releases
-Patch releases are based on the major/minor release branch, the release cadence for patch release of recent minor release is one month to solve critical community and security issues. The cadence for patch release of recent minus two minor releases are on-demand driven based on the severity of the issue to be fixed.
+Patch releases are based on the major/minor release branch. The latest minor release gets a patch release about once a month to fix critical community and security issues. Patch releases for the two previous minor releases are on demand, driven by the severity of the issue to be fixed.
 
 ### Pre-releases
 `Pre-releases:mainly the different RC builds` will be compiled from their corresponding branches. Please note that they are done to assist in the stabilization process, no guarantees are provided.
 
 ### Minor Release Support Matrix
-| Version        | Supported          |
-|----------------| ------------------ |
-| Harbor v2.15.x | :white_check_mark: |
-| Harbor v2.14.x | :white_check_mark: |
-| Harbor v2.13.x | :white_check_mark: |
+Harbor supports the three most recent minor releases: the latest minor release (N) and the two minor releases before it (N-1 and N-2). When a new minor release is published, it becomes N and the previous N-2 release reaches end of life. See [Harbor releases](https://github.com/goharbor/harbor/releases) for the current version numbers.
+
+| Minor release | Supported          | Patch releases               |
+|---------------|--------------------|------------------------------|
+| N (latest)    | :white_check_mark: | About once a month           |
+| N-1           | :white_check_mark: | On demand, based on severity |
+| N-2           | :white_check_mark: | On demand, based on severity |
+| N-3 and older | :x:                | None                         |
 
 ### Upgrade path and support policy
-The upgrade path for Harbor is (1) 2.2.x patch releases are always compatible with its major and minor versions. For example, previous released 2.2.x can be upgraded to most recent 2.2.3 release. (2) Harbor only supports two previous minor releases to upgrade to current minor release. For example, 2.3.0 will only support 2.1.0 and 2.2.0 to upgrade from, 2.0.0 to 2.3.0 is not supported. One should upgrade to 2.2.0 first, then to 2.3.0.
-The Harbor project maintains release branches for the three most recent minor releases, each minor release will be maintained for approximately 9 months.
+The upgrade path for Harbor is (1) a patch release can always be upgraded to a later patch release of the same minor version. For example, 2.2.0 can be upgraded to 2.2.3. (2) A minor release supports upgrades only from the two previous minor releases. For example, 2.3.0 supports upgrades from 2.1.x and 2.2.x, but not from 2.0.x. To get from 2.0.x to 2.3.0, upgrade to 2.2.x first, then to 2.3.0.
+The Harbor project maintains release branches for the three most recent minor releases. A minor release is maintained until the third minor release after it is published.
 
 ### Next Release
 The activity for next release will be tracked in the [up-to-date project board](https://github.com/orgs/goharbor/projects/1). If your issue is not present in the corresponding release, please reach out to the maintainers to add the issue to the project board.
