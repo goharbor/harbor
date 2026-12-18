@@ -21,6 +21,7 @@ import (
 	"github.com/stretchr/testify/mock"
 	"github.com/stretchr/testify/suite"
 
+	"github.com/goharbor/harbor/src/lib/errors"
 	"github.com/goharbor/harbor/src/pkg/repository/model"
 	"github.com/goharbor/harbor/src/testing/pkg/repository/dao"
 )
@@ -85,6 +86,16 @@ func (m *managerTestSuite) TestGetByName() {
 	m.dao.AssertExpectations(m.T())
 	m.Require().NotNil(repo)
 	m.Equal(repository.RepositoryID, repo.RepositoryID)
+}
+
+func (m *managerTestSuite) TestGetByNameFailure() {
+	m.dao.On("List", mock.Anything, mock.Anything).Return([]*model.RepoRecord{}, nil)
+	repo, err := m.mgr.GetByName(context.Background(), "library/hello-world")
+	m.Require().NotNil(err)
+	m.dao.AssertExpectations(m.T())
+	m.Require().Nil(repo)
+	m.True(errors.IsNameUnknownErr(err))
+	m.Equal("repository library/hello-world not found", err.Error())
 }
 
 func (m *managerTestSuite) TestCreate() {

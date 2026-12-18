@@ -82,7 +82,7 @@ func (c *controller) Ensure(ctx context.Context, name string) (bool, int64, erro
 	}
 
 	// got other error when get the repository, return the error
-	if !errors.IsErr(err, errors.NotFoundCode) {
+	if !errors.IsErr(err, errors.NAMEUNKNOWN) {
 		return false, 0, err
 	}
 

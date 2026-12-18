@@ -45,6 +45,8 @@ const (
 	DIGESTINVALID = "DIGEST_INVALID"
 	// MANIFESTINVALID ...
 	MANIFESTINVALID = "MANIFEST_INVALID"
+	// NAMEUNKNOWN is for repository NAMEUNKNOWN error according to the OCI spec
+	NAMEUNKNOWN = "NAME_UNKNOWN"
 	// UNSUPPORTED is for digest UNSUPPORTED error
 	UNSUPPORTED = "UNSUPPORTED"
 	// RequestEntityTooLargeCode is the error code for request entity too large error.
@@ -101,6 +103,10 @@ func RequestEntityTooLargeError(err error) *Error {
 	return New("request entity too large").WithCode(RequestEntityTooLargeCode).WithCause(err)
 }
 
+func NameUnknownError(err error) *Error {
+	return New("name unknown").WithCode(NAMEUNKNOWN).WithCause(err)
+}
+
 // IsNotFoundErr returns true when the error is NotFoundError
 func IsNotFoundErr(err error) bool {
 	return IsErr(err, NotFoundCode)
@@ -113,6 +119,10 @@ func IsConflictErr(err error) bool {
 
 func IsChallengesUnsupportedErr(err error) bool {
 	return IsErr(err, ChallengesUnsupportedCode)
+}
+
+func IsNameUnknownErr(err error) bool {
+	return IsErr(err, NAMEUNKNOWN)
 }
 
 // IsRateLimitError checks whether the err chains contains rate limit error

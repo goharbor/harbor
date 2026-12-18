@@ -84,7 +84,7 @@ func (m *manager) GetByName(ctx context.Context, name string) (repository *model
 		return nil, err
 	}
 	if len(repositories) == 0 {
-		return nil, errors.New(nil).WithCode(errors.NotFoundCode).
+		return nil, errors.New(nil).WithCode(errors.NAMEUNKNOWN).
 			WithMessagef("repository %s not found", name)
 	}
 	return repositories[0], nil
