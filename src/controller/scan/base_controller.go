@@ -180,6 +180,15 @@ func NewController() Controller {
 // 1. The scanner has capability for the artifact directly, eg the artifact is docker image.
 // 2. The artifact is image index and the scanner has capability for any artifact which is referenced by the artifact.
 func (bc *basicController) collectScanningArtifacts(ctx context.Context, r *scanner.Registration, artifact *ar.Artifact) ([]*ar.Artifact, bool, error) {
+	memo := collectCacheFromContext(ctx)
+	var memoKey string
+	if memo != nil {
+		memoKey = collectCacheKeyOf(r.UUID, artifact.ID)
+		if v, ok := memo.get(memoKey); ok {
+			return v.artifacts, v.scannable, nil
+		}
+	}
+
 	var (
 		scannable bool
 		artifacts []*ar.Artifact
@@ -225,6 +234,10 @@ func (bc *basicController) collectScanningArtifacts(ctx context.Context, r *scan
 
 	if err := bc.ar.Walk(ctx, artifact, walkFn, nil); err != nil {
 		return nil, false, err
+	}
+
+	if memo != nil {
+		memo.set(memoKey, &collectedArtifacts{artifacts: artifacts, scannable: scannable})
 	}
 
 	return artifacts, scannable, nil
