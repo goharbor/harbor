@@ -54,6 +54,17 @@ func init() {
 		log.Fatalf("failed to register the task status change post for the scan all job, error %v", err)
 	}
 
+	// NOTE: the vendor type of execution for the scan job trigger by a scan policy is ScanPolicyVendorType
+	if err := task.RegisterTaskStatusChangePostFunc(job.ScanPolicyVendorType, scanTaskStatusChange); err != nil {
+		log.Fatalf("failed to register the task status change post for the scan policy job, error %v", err)
+	}
+
+	for _, vendorType := range []string{job.ScanAllVendorType, job.ScanPolicyVendorType} {
+		if err := task.RegisterExecutionStatusChangePostFunc(vendorType, keepRunError); err != nil {
+			log.Fatalf("failed to register the execution status change post for %s, error %v", vendorType, err)
+		}
+	}
+
 	if err := task.RegisterTaskStatusChangePostFunc(job.ImageScanJobVendorType, scanTaskStatusChange); err != nil {
 		log.Fatalf("failed to register the task status change post for the scan job, error %v", err)
 	}
@@ -138,4 +149,24 @@ func scanTaskStatusChange(ctx context.Context, taskID int64, status string) (err
 	}
 
 	return nil
+}
+
+// keepRunError keeps a run that ended early in the Error status. Its status is refreshed
+// from its tasks, which would report the partial run as a success once they all succeed.
+func keepRunError(ctx context.Context, executionID int64, status string) error {
+	if status != job.SuccessStatus.String() {
+		return nil
+	}
+	execution, err := execMgr.Get(ctx, executionID)
+	if err != nil {
+		return err
+	}
+	summary, err := SummaryOf(execution)
+	if err != nil {
+		return err
+	}
+	if len(summary.Error) == 0 {
+		return nil
+	}
+	return execMgr.MarkError(ctx, executionID, endedEarlyMessage(summary.TotalCount, summary.SubmitCount, summary.Error))
 }
