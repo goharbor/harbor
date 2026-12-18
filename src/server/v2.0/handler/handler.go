@@ -71,6 +71,7 @@ func New() http.Handler {
 		ScheduleAPI:           newScheduleAPI(),
 		SecurityhubAPI:        newSecurityAPI(),
 		PermissionsAPI:        newPermissionsAPIAPI(),
+		ScanPolicyAPI:         newScanPolicyAPI(),
 	})
 	if err != nil {
 		log.Fatal(err)

@@ -169,8 +169,20 @@ func (sm *sweepManager) Clean(ctx context.Context, execIDs []int64) error {
 	for _, eid := range execIDs {
 		params = append(params, eid)
 	}
-	// delete tasks
-	sql := fmt.Sprintf("DELETE FROM task WHERE status_code = %d AND execution_id IN (%s)", finalStatusCode, orm.ParamPlaceholderForIn(len(params)))
+	// delete tasks, except the scan policy tasks that still own a scan report: the status of a
+	// report comes from the task that produced it, so deleting that task would turn the report
+	// status into Error. A policy run does not rescan the artifacts that no longer match its
+	// filters, so their current report can come from an older execution of the policy.
+	// The executions of the kept tasks are kept too, by the execution delete below.
+	sql := fmt.Sprintf(`DELETE FROM task WHERE status_code = %d AND execution_id IN (%s)
+		AND NOT EXISTS (
+			SELECT 1 FROM execution e,
+				jsonb_array_elements_text(CASE WHEN jsonb_typeof(task.extra_attrs::jsonb -> 'report_uuids') = 'array'
+					THEN task.extra_attrs::jsonb -> 'report_uuids' ELSE '[]'::jsonb END) AS r(uuid)
+			WHERE e.id = task.execution_id AND e.vendor_type = '%s'
+				AND (EXISTS (SELECT 1 FROM scan_report WHERE scan_report.uuid = r.uuid)
+					OR EXISTS (SELECT 1 FROM sbom_report WHERE sbom_report.uuid = r.uuid)))`,
+		finalStatusCode, orm.ParamPlaceholderForIn(len(params)), job.ScanPolicyVendorType)
 	_, err = ormer.Raw(sql, params...).Exec()
 	if err != nil {
 		return errors.Wrap(err, "failed to delete tasks")
