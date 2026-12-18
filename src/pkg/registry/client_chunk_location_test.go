@@ -291,3 +291,49 @@ func TestBuildBlobUploadURL(t *testing.T) {
 		}
 	}
 }
+
+func TestPushBlobChunkErrorReturnsStartMinusOne(t *testing.T) {
+	t.Run("initiateBlobUpload failure", func(t *testing.T) {
+		srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+			w.WriteHeader(http.StatusInternalServerError)
+		}))
+		defer srv.Close()
+
+		c := NewClientWithAuthorizer(srv.URL, basic.NewAuthorizer("user", "pass"), true, "")
+		_, endRange, err := c.PushBlobChunk("repo", "sha256:deadbeef", 10, strings.NewReader("0123"), 0, 3, "")
+		if err == nil {
+			t.Fatalf("expected error, got nil")
+		}
+		if endRange != -1 {
+			t.Fatalf("got endRange %d, want -1", endRange)
+		}
+	})
+
+	t.Run("buildChunkBlobUploadURL failure", func(t *testing.T) {
+		c := NewClientWithAuthorizer("http://reg.example.com", basic.NewAuthorizer("user", "pass"), true, "")
+		_, endRange, err := c.PushBlobChunk("repo", "sha256:deadbeef", 10, strings.NewReader("4567"), 4, 7, "")
+		if err == nil {
+			t.Fatalf("expected error, got nil")
+		}
+		if endRange != 3 {
+			t.Fatalf("got endRange %d, want 3", endRange)
+		}
+	})
+
+	t.Run("uploadLocation failure", func(t *testing.T) {
+		srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+			w.Header().Set("Location", "http://evil.example.com/v2/repo/blobs/uploads/uuid")
+			w.WriteHeader(http.StatusAccepted)
+		}))
+		defer srv.Close()
+
+		c := NewClientWithAuthorizer(srv.URL, basic.NewAuthorizer("user", "pass"), true, "")
+		_, endRange, err := c.PushBlobChunk("repo", "sha256:deadbeef", 10, strings.NewReader("4567"), 4, 7, srv.URL+"/v2/repo/blobs/uploads/uuid")
+		if err == nil {
+			t.Fatalf("expected error, got nil")
+		}
+		if endRange != 3 {
+			t.Fatalf("got endRange %d, want 3", endRange)
+		}
+	})
+}

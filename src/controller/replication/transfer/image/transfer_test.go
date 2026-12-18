@@ -16,6 +16,8 @@ package image
 
 import (
 	"bytes"
+	"errors"
+	"fmt"
 	"io"
 	"testing"
 
@@ -197,4 +199,94 @@ func TestDelete(t *testing.T) {
 	}
 	err := tr.delete(repo)
 	require.Nil(t, err)
+}
+
+type chunkRange struct {
+	start int64
+	end   int64
+}
+
+type chunkRetryFakeRegistry struct {
+	*fakeRegistry
+	blob          []byte
+	failPullChunk int // 0-based call index on PullBlobChunk to fail once
+	pullCalls     int
+	pulledRanges  []chunkRange
+	pushedRanges  []chunkRange
+	pushedBytes   []byte
+}
+
+func (f *chunkRetryFakeRegistry) PullBlobChunk(repository, digest string, blobSize, start, end int64) (int64, io.ReadCloser, error) {
+	idx := f.pullCalls
+	f.pullCalls++
+	f.pulledRanges = append(f.pulledRanges, chunkRange{start: start, end: end})
+	if idx == f.failPullChunk {
+		return 0, nil, errors.New("transient pull chunk error")
+	}
+	return end - start + 1, io.NopCloser(bytes.NewReader(f.blob[start : end+1])), nil
+}
+
+func (f *chunkRetryFakeRegistry) PushBlobChunk(repository, digest string, blobSize int64, chunk io.Reader, start, end int64, location string) (string, int64, error) {
+	data, err := io.ReadAll(chunk)
+	if err != nil {
+		return location, start - 1, err
+	}
+	f.pushedRanges = append(f.pushedRanges, chunkRange{start: start, end: end})
+	f.pushedBytes = append(f.pushedBytes, data...)
+	return fmt.Sprintf("http://dest/upload?offset=%d", end), end, nil
+}
+
+func TestCopyChunkWithRetry_RetriesFailedPullChunk(t *testing.T) {
+	origChunkSize := replicationChunkSize
+	replicationChunkSize = 4
+	defer func() { replicationChunkSize = origChunkSize }()
+
+	blob := []byte("0123456789") // 10 bytes => chunks: 0-3, 4-7, 8-9
+	cases := []struct {
+		name          string
+		failPullChunk int
+		wantPulled    []chunkRange
+	}{
+		{
+			name:          "first chunk fails once",
+			failPullChunk: 0,
+			wantPulled:    []chunkRange{{0, 3}, {0, 3}, {4, 7}, {8, 9}},
+		},
+		{
+			name:          "middle chunk fails once",
+			failPullChunk: 1,
+			wantPulled:    []chunkRange{{0, 3}, {4, 7}, {4, 7}, {8, 9}},
+		},
+		{
+			name:          "last chunk fails once",
+			failPullChunk: 2,
+			wantPulled:    []chunkRange{{0, 3}, {4, 7}, {8, 9}, {8, 9}},
+		},
+	}
+
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			src := &chunkRetryFakeRegistry{
+				fakeRegistry:  &fakeRegistry{},
+				blob:          blob,
+				failPullChunk: tc.failPullChunk,
+			}
+			dst := &chunkRetryFakeRegistry{
+				fakeRegistry:  &fakeRegistry{},
+				failPullChunk: -1,
+			}
+			tr := &transfer{
+				logger:    log.DefaultLogger(),
+				isStopped: func() bool { return false },
+				src:       src,
+				dst:       dst,
+			}
+
+			err := tr.copyChunkWithRetry("source", "destination", "sha256:test", int64(len(blob)), 0)
+			require.NoError(t, err)
+			assert.Equal(t, tc.wantPulled, src.pulledRanges)
+			assert.Equal(t, []chunkRange{{0, 3}, {4, 7}, {8, 9}}, dst.pushedRanges)
+			assert.Equal(t, blob, dst.pushedBytes)
+		})
+	}
 }

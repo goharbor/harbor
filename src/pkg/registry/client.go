@@ -425,7 +425,7 @@ func (c *client) PushBlobChunk(repository, digest string, blobSize int64, chunk 
 	if start == 0 {
 		location, _, err = c.initiateBlobUpload(repository)
 		if err != nil {
-			return location, end, err
+			return location, start - 1, err
 		}
 	}
 
@@ -433,7 +433,7 @@ func (c *client) PushBlobChunk(repository, digest string, blobSize int64, chunk 
 	lastChunk := end == blobSize-1
 	url, err := buildChunkBlobUploadURL(location, digest, lastChunk)
 	if err != nil {
-		return location, end, err
+		return location, start - 1, err
 	}
 
 	// use PUT instead of PATCH for last chunk which can reduce a final request
@@ -443,7 +443,7 @@ func (c *client) PushBlobChunk(repository, digest string, blobSize int64, chunk 
 	}
 	req, err := http.NewRequest(method, url, chunk)
 	if err != nil {
-		return location, end, err
+		return location, start - 1, err
 	}
 
 	req.ContentLength = end - start + 1
@@ -463,7 +463,7 @@ func (c *client) PushBlobChunk(repository, digest string, blobSize int64, chunk 
 	// return the location for next chunk upload
 	next, err := c.uploadLocation(req, resp)
 	if err != nil {
-		return location, end, err
+		return location, start - 1, err
 	}
 	return next, end, nil
 }
