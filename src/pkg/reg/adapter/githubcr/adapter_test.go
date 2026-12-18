@@ -38,6 +38,13 @@ func mockGHCR() (mock *httptest.Server) {
 	return test.NewServer(
 		&test.RequestHandlerMapping{
 			Method:  http.MethodGet,
+			Pattern: "/orgs/kofj/packages",
+			Handler: func(w http.ResponseWriter, r *http.Request) {
+				writePackages(w, "a1", "b2", "c3/l3")
+			},
+		},
+		&test.RequestHandlerMapping{
+			Method:  http.MethodGet,
 			Pattern: "/v2/_catalog",
 			Handler: func(w http.ResponseWriter, r *http.Request) {
 				r.Response.StatusCode = http.StatusNotFound
@@ -80,6 +87,7 @@ func Test_native_FetchArtifacts(t *testing.T) {
 	}
 	adapter := newAdapter(registry)
 	assert.NotNil(t, adapter)
+	adapter.apiURL = mock.URL
 
 	tests := []struct {
 		name    string
@@ -95,11 +103,15 @@ func Test_native_FetchArtifacts(t *testing.T) {
 					Value: "b1",
 				},
 			},
-			wantErr: false,
+			wantErr: true,
 		},
 		{
 			name: "tag not exist",
 			filters: []*model.Filter{
+				{
+					Type:  model.FilterTypeName,
+					Value: "kofj/a1",
+				},
 				{
 					Type:  model.FilterTypeTag,
 					Value: "this_tag_not_exist_in_the_mock_server",
@@ -184,6 +196,62 @@ func Test_native_FetchArtifacts(t *testing.T) {
 					Value: "kofj/b*",
 				},
 			},
+			want: []*model.Resource{
+				{
+					Metadata: &model.ResourceMetadata{
+						Repository: &model.Repository{Name: "kofj/b2"},
+						Artifacts: []*model.Artifact{
+							{Tags: []string{"tag11"}},
+							{Tags: []string{"tag2"}},
+							{Tags: []string{"tag13"}},
+						},
+					},
+				},
+			},
+			wantErr: false,
+		},
+		{
+			name: "wildcard repository with nested path",
+			filters: []*model.Filter{
+				{
+					Type:  model.FilterTypeName,
+					Value: "kofj/**",
+				},
+			},
+			want: []*model.Resource{
+				{
+					Metadata: &model.ResourceMetadata{
+						Repository: &model.Repository{Name: "kofj/a1"},
+						Artifacts:  []*model.Artifact{{Tags: []string{"tag11"}}},
+					},
+				},
+				{
+					Metadata: &model.ResourceMetadata{
+						Repository: &model.Repository{Name: "kofj/b2"},
+						Artifacts: []*model.Artifact{
+							{Tags: []string{"tag11"}},
+							{Tags: []string{"tag2"}},
+							{Tags: []string{"tag13"}},
+						},
+					},
+				},
+				{
+					Metadata: &model.ResourceMetadata{
+						Repository: &model.Repository{Name: "kofj/c3/l3"},
+						Artifacts:  []*model.Artifact{{Tags: []string{"tag4"}}},
+					},
+				},
+			},
+			wantErr: false,
+		},
+		{
+			name: "wildcard owner",
+			filters: []*model.Filter{
+				{
+					Type:  model.FilterTypeName,
+					Value: "*/b2",
+				},
+			},
 			want:    []*model.Resource{},
 			wantErr: true,
 		},
@@ -210,8 +278,18 @@ func Test_native_FetchArtifacts(t *testing.T) {
 					Value: "tag1*",
 				},
 			},
-			want:    []*model.Resource{},
-			wantErr: true,
+			want: []*model.Resource{
+				{
+					Metadata: &model.ResourceMetadata{
+						Repository: &model.Repository{Name: "kofj/b2"},
+						Artifacts: []*model.Artifact{
+							{Tags: []string{"tag11"}},
+							{Tags: []string{"tag13"}},
+						},
+					},
+				},
+			},
+			wantErr: false,
 		},
 	}
 
@@ -222,9 +300,7 @@ func Test_native_FetchArtifacts(t *testing.T) {
 				require.Len(t, resources, 0)
 				require.NotNil(t, err)
 			} else {
-				if err != nil {
-					t.Logf("Name=%s, error: %v", t.Name(), err)
-				}
+				require.NoError(t, err)
 				require.Equal(t, len(tt.want), len(resources))
 				for i, resource := range resources {
 					require.NotNil(t, resource.Metadata)
@@ -234,6 +310,15 @@ func Test_native_FetchArtifacts(t *testing.T) {
 			}
 		})
 	}
+}
+
+func Test_FetchArtifacts_wildcardNotGHCR(t *testing.T) {
+	a := newAdapter(&model.Registry{URL: "https://containers.ghes.example.com"})
+	_, err := a.FetchArtifacts([]*model.Filter{
+		{Type: model.FilterTypeName, Value: "my-org/**"},
+	})
+	require.Error(t, err)
+	assert.Contains(t, err.Error(), "only supported for https://ghcr.io")
 }
 
 // ***************************************
