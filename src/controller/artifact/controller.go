@@ -23,6 +23,7 @@ import (
 	"strings"
 	"time"
 
+	lru "github.com/hashicorp/golang-lru"
 	"github.com/opencontainers/go-digest"
 
 	"github.com/goharbor/harbor/src/common/utils"
@@ -58,6 +59,9 @@ import (
 	"github.com/goharbor/harbor/src/pkg/repository"
 	model_tag "github.com/goharbor/harbor/src/pkg/tag/model/tag"
 )
+
+// unscannableCacheSize bounds the number of artifact digests whose HasUnscannableLayer result is kept in memory
+const unscannableCacheSize = 20000
 
 var (
 	// Ctl is a global artifact controller instance
@@ -128,18 +132,21 @@ type Controller interface {
 
 // NewController creates an instance of the default artifact controller
 func NewController() Controller {
+	// lru.New only fails for a non-positive size
+	unscannableCache, _ := lru.New(unscannableCacheSize)
 	return &controller{
-		tagCtl:       tag.Ctl,
-		repoMgr:      pkg.RepositoryMgr,
-		artMgr:       pkg.ArtifactMgr,
-		artrashMgr:   artifactrash.Mgr,
-		blobMgr:      blob.Mgr,
-		labelMgr:     label.Mgr,
-		immutableMtr: rule.NewRuleMatcher(),
-		regCli:       registry.Cli,
-		abstractor:   NewAbstractor(),
-		accessoryMgr: accessory.Mgr,
-		proCtl:       project.Ctl,
+		tagCtl:           tag.Ctl,
+		repoMgr:          pkg.RepositoryMgr,
+		artMgr:           pkg.ArtifactMgr,
+		artrashMgr:       artifactrash.Mgr,
+		blobMgr:          blob.Mgr,
+		labelMgr:         label.Mgr,
+		immutableMtr:     rule.NewRuleMatcher(),
+		regCli:           registry.Cli,
+		abstractor:       NewAbstractor(),
+		accessoryMgr:     accessory.Mgr,
+		proCtl:           project.Ctl,
+		unscannableCache: unscannableCache,
 	}
 }
 
@@ -155,6 +162,8 @@ type controller struct {
 	abstractor   Abstractor
 	accessoryMgr accessory.Manager
 	proCtl       project.Controller
+	// unscannableCache caches the HasUnscannableLayer result by artifact digest
+	unscannableCache *lru.Cache
 }
 
 type ArtOption struct {
@@ -884,17 +893,32 @@ func (c *controller) HasUnscannableLayer(ctx context.Context, dgst string) (bool
 	if len(dgst) == 0 {
 		return false, nil
 	}
+	if c.unscannableCache != nil {
+		if v, ok := c.unscannableCache.Get(dgst); ok {
+			return v.(bool), nil
+		}
+	}
 	blobs, err := c.blobMgr.GetByArt(ctx, dgst)
 	if err != nil {
 		return false, err
 	}
+	var unscannable, associated bool
 	for _, b := range blobs {
-		if _, exist := skippedContentTypes[b.ContentType]; exist {
+		if b.Digest == dgst {
+			associated = true
+		}
+		if _, exist := skippedContentTypes[b.ContentType]; exist && !unscannable {
 			log.Debugf("the artifact with digest %v is unscannable, because it contains content type: %v", dgst, b.ContentType)
-			return true, nil
+			unscannable = true
 		}
 	}
-	return false, nil
+	// The blobs of a manifest digest never change, but they are associated with the artifact after
+	// the manifest is pushed, the manifest itself being associated last. Only cache the result once
+	// that association is complete, so a lookup racing with a push is not cached as scannable.
+	if c.unscannableCache != nil && (unscannable || associated) {
+		c.unscannableCache.Add(dgst, unscannable)
+	}
+	return unscannable, nil
 }
 
 // ListWithLatest ...
