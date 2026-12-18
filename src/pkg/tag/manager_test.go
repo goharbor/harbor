@@ -38,6 +38,10 @@ func (f *fakeDao) List(ctx context.Context, query *q.Query) ([]*tag.Tag, error) 
 	args := f.Called()
 	return args.Get(0).([]*tag.Tag), args.Error(1)
 }
+func (f *fakeDao) ListNames(ctx context.Context, repositoryID int64, last string, limit int) ([]string, error) {
+	args := f.Called(repositoryID, last, limit)
+	return args.Get(0).([]string), args.Error(1)
+}
 func (f *fakeDao) Get(ctx context.Context, id int64) (*tag.Tag, error) {
 	args := f.Called()
 	return args.Get(0).(*tag.Tag), args.Error(1)
@@ -93,6 +97,14 @@ func (m *managerTestSuite) TestList() {
 	m.Require().Nil(err)
 	m.Equal(1, len(tags))
 	m.Equal(tg.ID, tags[0].ID)
+}
+
+func (m *managerTestSuite) TestListNames() {
+	m.dao.On("ListNames", int64(1), "v1", 2).Return([]string{"v2", "v3"}, nil)
+	names, err := m.mgr.ListNames(nil, 1, "v1", 2)
+	m.Require().Nil(err)
+	m.Equal([]string{"v2", "v3"}, names)
+	m.dao.AssertExpectations(m.T())
 }
 
 func (m *managerTestSuite) TestGet() {

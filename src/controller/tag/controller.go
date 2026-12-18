@@ -48,6 +48,9 @@ type Controller interface {
 	Count(ctx context.Context, query *q.Query) (total int64, err error)
 	// List tags according to the query
 	List(ctx context.Context, query *q.Query, option *Option) (tags []*Tag, err error)
+	// ListNames returns the tag names of the repository in byte order, only the names after "last"
+	// when "last" isn't empty, and at most "limit" names when "limit" is positive
+	ListNames(ctx context.Context, repositoryID int64, last string, limit int) (names []string, err error)
 	// Get the tag specified by ID
 	Get(ctx context.Context, id int64, option *Option) (tag *Tag, err error)
 	// Create the tag and returns the ID
@@ -148,6 +151,11 @@ func (c *controller) touchRepo(ctx context.Context, repositoryID int64) {
 // Count ...
 func (c *controller) Count(ctx context.Context, query *q.Query) (total int64, err error) {
 	return c.tagMgr.Count(ctx, query)
+}
+
+// ListNames ...
+func (c *controller) ListNames(ctx context.Context, repositoryID int64, last string, limit int) ([]string, error) {
+	return c.tagMgr.ListNames(ctx, repositoryID, last, limit)
 }
 
 // List ...

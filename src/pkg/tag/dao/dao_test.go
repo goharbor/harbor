@@ -120,6 +120,62 @@ func (d *daoTestSuite) TestList() {
 	d.Equal(d.tagID, tags[0].ID)
 }
 
+func (d *daoTestSuite) TestListNames() {
+	// SetupTest creates "latest" in repository 1000. Byte order and the "en_US.UTF-8" collation of the
+	// database order these names differently
+	var ids []int64
+	defer func() {
+		for _, id := range ids {
+			d.Require().Nil(d.dao.Delete(d.ctx, id))
+		}
+	}()
+	for _, tg := range []struct {
+		repositoryID int64
+		name         string
+	}{
+		{1000, "v1_0"},
+		{1000, "v1.10"},
+		{1000, "v1-9"},
+		{1000, "V2"},
+		{1000, "Latest"},
+		{1001, "Another-repository"},
+	} {
+		id, err := d.dao.Create(d.ctx, &tag.Tag{
+			RepositoryID: tg.repositoryID,
+			ArtifactID:   d.artifactID,
+			Name:         tg.name,
+		})
+		d.Require().Nil(err)
+		ids = append(ids, id)
+	}
+
+	cases := []struct {
+		last     string
+		limit    int
+		expected []string
+	}{
+		{"", 0, []string{"Latest", "V2", "latest", "v1-9", "v1.10", "v1_0"}},
+		{"", -1, []string{"Latest", "V2", "latest", "v1-9", "v1.10", "v1_0"}},
+		{"", 2, []string{"Latest", "V2"}},
+		{"V2", 2, []string{"latest", "v1-9"}},
+		{"v1.10", 0, []string{"v1_0"}},
+		{"v1_0", 0, []string{}},
+		// "last" doesn't have to be an existing tag
+		{"V1", 2, []string{"V2", "latest"}},
+		{"v", 0, []string{"v1-9", "v1.10", "v1_0"}},
+		{"v1-9", 5, []string{"v1.10", "v1_0"}},
+	}
+	for _, c := range cases {
+		names, err := d.dao.ListNames(d.ctx, 1000, c.last, c.limit)
+		d.Require().Nil(err)
+		d.Equal(c.expected, names, "last=%q limit=%d", c.last, c.limit)
+	}
+
+	names, err := d.dao.ListNames(d.ctx, 1002, "", 0)
+	d.Require().Nil(err)
+	d.Empty(names)
+}
+
 func (d *daoTestSuite) TestGet() {
 	// get the non-exist tag
 	_, err := d.dao.Get(d.ctx, 10000)
