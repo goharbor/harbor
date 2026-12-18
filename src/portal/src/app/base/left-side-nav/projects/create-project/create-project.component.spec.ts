@@ -19,6 +19,7 @@ import { of } from 'rxjs';
 import { delay } from 'rxjs/operators';
 import { InlineAlertComponent } from '../../../../shared/components/inline-alert/inline-alert.component';
 import { SharedTestingModule } from '../../../../shared/shared.module';
+import { QuotaUnit } from '../../../../shared/entities/shared.const';
 import { ProjectService } from '../../../../../../ng-swagger-gen/services/project.service';
 
 describe('CreateProjectComponent', () => {
@@ -244,6 +245,21 @@ describe('CreateProjectComponent', () => {
                     retention_days: retentionDays,
                 }),
             });
+        });
+    });
+
+    it('should submit a byte storage quota without scaling it', () => {
+        const createProject = spyOn(
+            mockProjectService,
+            'createProject'
+        ).and.callThrough();
+        component.storageLimit = 500;
+        component.storageLimitUnit = QuotaUnit.BIT;
+
+        component.onSubmit();
+
+        expect(createProject).toHaveBeenCalledWith({
+            project: jasmine.objectContaining({ storage_limit: 500 }),
         });
     });
 
