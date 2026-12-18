@@ -1,0 +1,23 @@
+{
+  "name": "harbor",
+  "displayName": "Harbor",
+  "version": "0.1.0",
+  "description": "Skills for building Harbor from source, extending its REST API, working on the portal, and contributing with DCO-signed commits.",
+  "author": {
+    "name": "Harbor",
+    "email": "harbor-dev@lists.cncf.io"
+  },
+  "homepage": "https://goharbor.io",
+  "repository": "https://github.com/goharbor/harbor",
+  "license": "Apache-2.0",
+  "keywords": [
+    "harbor",
+    "registry",
+    "containers",
+    "oci",
+    "cncf",
+    "golang",
+    "agent-skills"
+  ],
+  "icon": "./.claude-plugin/logo.png"
+}
