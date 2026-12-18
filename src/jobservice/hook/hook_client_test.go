@@ -203,3 +203,33 @@ func TestExternalCallbackWithoutCredential(t *testing.T) {
 	event := &Event{URL: server.URL + "/service/notifications/tasks/12", Data: &job.StatusChange{JobID: "job-1"}, Message: "test", Timestamp: time.Now().Unix()}
 	require.NoError(t, NewClient(context.Background()).SendEvent(event))
 }
+
+func TestSendEventTaskGone(t *testing.T) {
+	cases := []struct {
+		name string
+		body string
+		gone bool
+	}{
+		{"core NOT_FOUND error", `{"errors":[{"code":"NOT_FOUND","message":"task with job ID abc not found"}]}`, true},
+		{"router 404", "404 page not found", false},
+		{"other core error", `{"errors":[{"code":"BAD_REQUEST","message":"bad"}]}`, false},
+	}
+	for _, c := range cases {
+		t.Run(c.name, func(t *testing.T) {
+			server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+				w.WriteHeader(http.StatusNotFound)
+				_, _ = io.WriteString(w, c.body)
+			}))
+			defer server.Close()
+
+			err := NewClient(context.Background()).SendEvent(&Event{
+				URL:       server.URL,
+				Message:   "task gone",
+				Timestamp: time.Now().Unix(),
+				Data:      &job.StatusChange{JobID: "abc", Status: "running"},
+			})
+			require.Error(t, err)
+			assert.Equal(t, c.gone, isTaskGone(err))
+		})
+	}
+}
