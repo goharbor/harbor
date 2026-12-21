@@ -16,6 +16,7 @@ package or
 
 import (
 	"context"
+	"errors"
 	"testing"
 
 	"github.com/stretchr/testify/assert"
@@ -81,6 +82,36 @@ func TestProcessWithoutSelectors(t *testing.T) {
 		assert.NoError(t, r.Error)
 	}
 	assert.Equal(t, len(artifacts), len(perf.performed), "the retain action must be performed on every artifact")
+}
+
+// failingSelector always fails to select.
+type failingSelector struct{}
+
+func (failingSelector) Select([]*selector.Candidate) ([]*selector.Candidate, error) {
+	return nil, errors.New("bad selector")
+}
+
+// TestProcessSelectorErrorWithSelectorlessRule verifies that a selector failure
+// in one rule fails the whole run even when another, selectorless rule succeeds:
+// no retain action may be performed. The error must not be lost when the result
+// channel closes first, so run it many times to cover the scheduling orders.
+func TestProcessSelectorErrorWithSelectorlessRule(t *testing.T) {
+	artifacts := []*selector.Candidate{
+		{Namespace: "library", Repository: "harbor", Kind: "image", Tags: []string{"latest"}, Digest: "sha256:a"},
+	}
+
+	for i := 0; i < 500; i++ {
+		perf := &collectingPerformer{}
+		p := New([]*alg.Parameter{
+			{Evaluator: retainAllEvaluator{}, Performer: perf},
+			{Evaluator: retainAllEvaluator{}, Selectors: []selector.Selector{failingSelector{}}, Performer: perf},
+		})
+
+		results, err := p.Process(context.Background(), artifacts)
+		require.Error(t, err)
+		require.Nil(t, results)
+		require.Empty(t, perf.performed, "no action may be performed when a rule fails")
+	}
 }
 
 var _ rule.Evaluator = retainAllEvaluator{}
