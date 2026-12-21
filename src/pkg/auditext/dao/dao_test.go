@@ -158,6 +158,35 @@ func (d *daoTestSuite) TestCreate() {
 	d.Require().Nil(err)
 }
 
+func (d *daoTestSuite) TestUpdateUsernameForUserResource() {
+	create := func(resourceType, desc string) int64 {
+		id, err := d.dao.Create(d.ctx, &model.AuditLogExt{
+			Operation: "create", ResourceType: resourceType, Resource: "carol",
+			Username: "admin", OperationDescription: desc, IsSuccessful: true, OpTime: time.Now(),
+		})
+		d.Require().Nil(err)
+		return id
+	}
+	user := create("user", "update user with name: carol, change user password")
+	member := create("member", "create user member carol in project carol")
+	group := create("member", "create group member carol in project carol")
+	d.Require().Nil(d.dao.UpdateUsernameForUserResource(d.ctx, "carol", "5ac0176b"))
+
+	for _, c := range []struct {
+		id             int64
+		resource, desc string
+	}{
+		{user, "5ac0176b", "update user with name: 5ac0176b, change user password"},
+		{member, "5ac0176b", "create user member 5ac0176b in project carol"},
+		{group, "carol", "create group member carol in project carol"},
+	} {
+		audit, err := d.dao.Get(d.ctx, c.id)
+		d.Require().Nil(err)
+		d.Equal(c.resource, audit.Resource)
+		d.Equal(c.desc, audit.OperationDescription)
+	}
+}
+
 func (d *daoTestSuite) TestPurge() {
 	// try to purge the audit log ext with the time range of 30 days, false
 	result, err := d.dao.Purge(d.ctx, 24*30, []string{"create_user"}, true)
@@ -179,6 +208,9 @@ func TestPermitEventTypes(t *testing.T) {
 	eventTypes := permitEventTypes([]string{"create_user", "delete_user", "delete_anything"})
 	if len(eventTypes) != 2 {
 		t.Errorf("permitEventTypes failed")
+	}
+	if tagEventTypes := permitEventTypes([]string{"create_tag", "delete_tag"}); len(tagEventTypes) != 2 {
+		t.Errorf("permitEventTypes should keep tag event types")
 	}
 	eventTypes2 := permitEventTypes([]string{})
 	if len(eventTypes2) != 0 {
