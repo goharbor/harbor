@@ -127,3 +127,17 @@ def created_project(name=None, metadata=None, user_id=None, member_role_id=None,
     finally:
         if is_teardown:
             api.delete_project(project_id, **ADMIN_CLIENT)
+
+
+@contextmanager
+def created_role(role_api, access, _teardown=TEARDOWN):
+    from library.base import _random_name
+    from v2_swagger_client import RoleCreate, RolePermission
+
+    permission = RolePermission(kind="project-role", namespace="*", access=access)
+    role = role_api.create_role(RoleCreate(name=_random_name("role"), permissions=[permission]))
+    try:
+        yield role
+    finally:
+        if _teardown:
+            role_api.delete_role(role.id)
