@@ -116,8 +116,9 @@ func getManifest(w http.ResponseWriter, req *http.Request) {
 	if !buffer.Success() {
 		return
 	}
-	// write back manifest to cache if needed
-	if wbCache {
+	// write back manifest to cache if needed. Success() is also true for 3xx,
+	// so check that the response really carries a manifest
+	if wbCache && buffer.StatusCode() == http.StatusOK && len(buffer.Buffer()) > 0 {
 		if err = pkg.ManifestMgr.Save(req.Context(), art.Digest, buffer.Buffer()); err != nil {
 			log.Warningf("failed to save manifest %s to cache, error: %v", art.Digest, err)
 		}
