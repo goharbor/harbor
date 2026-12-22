@@ -81,6 +81,10 @@ func getManifest(w http.ResponseWriter, req *http.Request) {
 	// check cache
 	if config.CacheEnabled() {
 		manifest, err := pkg.ManifestMgr.Get(req.Context(), art.Digest)
+		if err == nil && len(manifest) == 0 {
+			// an empty manifest is never valid, but older versions could cache one
+			err = errors.New("the cached manifest is empty")
+		}
 		if err == nil {
 			fromCache = true
 			// write header
