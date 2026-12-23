@@ -22,6 +22,9 @@ import (
 	"strconv"
 	"strings"
 
+	"github.com/docker/distribution/manifest/ocischema"
+	v1 "github.com/opencontainers/image-spec/specs-go/v1"
+
 	"github.com/goharbor/harbor/src/common/api"
 	"github.com/goharbor/harbor/src/common/rbac"
 	"github.com/goharbor/harbor/src/common/rbac/project"
@@ -31,6 +34,7 @@ import (
 	"github.com/goharbor/harbor/src/pkg/accessory/model"
 	"github.com/goharbor/harbor/src/pkg/artifact"
 	"github.com/goharbor/harbor/src/pkg/distribution"
+	"github.com/goharbor/harbor/src/pkg/registry"
 )
 
 // ParseProjectName parse project name from v2 and v2.0 API URL path
@@ -81,18 +85,47 @@ func SkipPolicyChecking(r *http.Request, projectID int64, art *artifact.Artifact
 		}
 	}
 
-	if art.MayBeRunnable() {
+	runnable := art.MayBeRunnable()
+	legacyCosign := art.MediaType == v1.MediaTypeImageConfig && art.ManifestMediaType == v1.MediaTypeImageManifest
+	if runnable && !legacyCosign {
 		return false, nil
 	}
 	accs, err := accessory.Mgr.List(r.Context(), q.New(q.KeyWords{"ArtifactID": art.ID}))
 	if err != nil {
 		return false, err
 	}
-	if len(accs) > 0 && (accs[0].GetData().Type == model.TypeCosignSignature || accs[0].GetData().Type == model.TypeNotationSignature) {
-		return true, nil
+	for _, acc := range accs {
+		switch acc.GetData().Type {
+		case model.TypeCosignSignature:
+			if legacyCosign {
+				return isLegacyCosignManifest(art)
+			}
+			return true, nil
+		case model.TypeNotationSignature:
+			if !runnable {
+				return true, nil
+			}
+		}
 	}
 
 	return false, nil
+}
+
+func isLegacyCosignManifest(art *artifact.Artifact) (bool, error) {
+	manifest, _, err := registry.Cli.PullManifest(art.RepositoryName, art.Digest, v1.MediaTypeImageManifest)
+	if err != nil {
+		return false, err
+	}
+	ociManifest, ok := manifest.(*ocischema.DeserializedManifest)
+	if !ok || ociManifest.Config.MediaType != v1.MediaTypeImageConfig || len(ociManifest.Layers) == 0 {
+		return false, nil
+	}
+	for _, layer := range ociManifest.Layers {
+		if layer.MediaType != model.MediaTypeCosignSignatureLayer {
+			return false, nil
+		}
+	}
+	return true, nil
 }
 
 // LegacySignerPullEnabled reports whether the legacy User-Agent-based signer-pull

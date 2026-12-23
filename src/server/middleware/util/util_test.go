@@ -19,6 +19,8 @@ import (
 	"net/http/httptest"
 	"testing"
 
+	distribution "github.com/docker/distribution"
+	"github.com/docker/distribution/manifest/ocischema"
 	"github.com/docker/distribution/manifest/schema2"
 	v1 "github.com/opencontainers/image-spec/specs-go/v1"
 	"github.com/stretchr/testify/assert"
@@ -31,8 +33,10 @@ import (
 	"github.com/goharbor/harbor/src/pkg/accessory/model"
 	"github.com/goharbor/harbor/src/pkg/accessory/model/base"
 	"github.com/goharbor/harbor/src/pkg/artifact"
+	"github.com/goharbor/harbor/src/pkg/registry"
 	securitytesting "github.com/goharbor/harbor/src/testing/common/security"
 	accessorytesting "github.com/goharbor/harbor/src/testing/pkg/accessory"
+	registrytesting "github.com/goharbor/harbor/src/testing/pkg/registry"
 )
 
 func TestSkipPolicyChecking(t *testing.T) {
@@ -74,4 +78,44 @@ func TestSkipPolicyChecking(t *testing.T) {
 	skip, err = SkipPolicyChecking(req, 1, &artifact.Artifact{Type: "IMAGE"})
 	require.NoError(t, err)
 	assert.True(t, skip)
+}
+
+func TestSkipPolicyCheckingLegacyCosign(t *testing.T) {
+	oldMgr, oldClient := accessory.Mgr, registry.Cli
+	mgr := accessorytesting.NewManager(t)
+	client := &registrytesting.Client{}
+	accessory.Mgr, registry.Cli = mgr, client
+	t.Cleanup(func() {
+		accessory.Mgr, registry.Cli = oldMgr, oldClient
+		client.AssertExpectations(t)
+	})
+
+	art := &artifact.Artifact{
+		ID: 1, Type: "IMAGE", MediaType: v1.MediaTypeImageConfig,
+		ManifestMediaType: v1.MediaTypeImageManifest, RepositoryName: "project/image", Digest: "sha256:abc",
+	}
+	for _, tc := range []struct {
+		name   string
+		layers []distribution.Descriptor
+		skip   bool
+	}{
+		{"signature", []distribution.Descriptor{{MediaType: model.MediaTypeCosignSignatureLayer}}, true},
+		{"mixed layers", []distribution.Descriptor{{MediaType: model.MediaTypeCosignSignatureLayer}, {MediaType: v1.MediaTypeImageLayerGzip}}, false},
+		{"empty manifest", nil, false},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			mgr.On("List", mock.Anything, mock.Anything).Return([]model.Accessory{&base.Default{
+				Data: model.AccessoryData{Type: model.TypeCosignSignature},
+			}}, nil).Once()
+			client.On("PullManifest", art.RepositoryName, art.Digest, v1.MediaTypeImageManifest).
+				Return(&ocischema.DeserializedManifest{Manifest: ocischema.Manifest{
+					Config: distribution.Descriptor{MediaType: v1.MediaTypeImageConfig},
+					Layers: tc.layers,
+				}}, art.Digest, nil).Once()
+
+			skip, err := SkipPolicyChecking(httptest.NewRequest("GET", "/", nil), 1, art)
+			require.NoError(t, err)
+			assert.Equal(t, tc.skip, skip)
+		})
+	}
 }
