@@ -46,6 +46,7 @@ func (a *Artifact) ToSwagger() *models.Artifact {
 		Size:              a.Size,
 		Icon:              a.Icon,
 		PullTime:          strfmt.DateTime(a.PullTime),
+		CreationTime:      strfmt.DateTime(a.CreationTime),
 		PushTime:          strfmt.DateTime(a.PushTime),
 		ExtraAttrs:        a.ExtraAttrs,
 		Annotations:       a.Annotations,

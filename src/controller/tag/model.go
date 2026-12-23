@@ -28,3 +28,24 @@ type Tag struct {
 type Option struct {
 	WithImmutableStatus bool
 }
+
+// EnsureOption customizes the behavior of Ensure
+type EnsureOption func(*EnsureOptions)
+
+// EnsureOptions holds the options for Ensure
+type EnsureOptions struct {
+	// RefreshPushTime refreshes the tag's push time when the tag already
+	// exists and already points at the artifact. It should only be set for
+	// a genuine client push, not for internal ensures such as proxy-cache
+	// fills or artifact copies, so that those do not keep the artifact
+	// alive under a "pushed within the last N days" retention rule.
+	RefreshPushTime bool
+}
+
+// WithRefreshPushTime returns an EnsureOption that refreshes the push time
+// of an existing tag that already points at the artifact
+func WithRefreshPushTime() EnsureOption {
+	return func(o *EnsureOptions) {
+		o.RefreshPushTime = true
+	}
+}

@@ -478,6 +478,83 @@ func (c *controllerTestSuite) TestEnsure() {
 	c.Equal(int64(1), id)
 }
 
+func (c *controllerTestSuite) TestEnsureRefreshPushTime() {
+	digest := "sha256:418fb88ec412e340cdbef913b8ca1bbe8f9e8dc705f9617414c1f2c8db980180"
+	oldPushTime := time.Now().Add(-24 * time.Hour)
+
+	// untagged re-push of an existing artifact with RefreshPushTime (a
+	// genuine client push by digest) refreshes the artifact push time
+	c.artMgr.On("GetByDigest", mock.Anything, mock.Anything, mock.Anything).Return(&artifact.Artifact{
+		ID:           1,
+		RepositoryID: 1,
+		PushTime:     oldPushTime,
+	}, nil)
+	c.artMgr.On("Update", mock.Anything, mock.MatchedBy(func(art *artifact.Artifact) bool {
+		return art.ID == 1 && art.PushTime.After(oldPushTime)
+	}), "PushTime").Return(nil).Once()
+	c.proCtl.On("GetByName", mock.Anything, mock.Anything).Return(&projectModel.Project{ProjectID: 1, Name: "library", RegistryID: 0}, nil)
+	created, id, err := c.ctl.Ensure(orm.NewContext(nil, &ormtesting.FakeOrmer{}), "library/hello-world", digest, &ArtOption{
+		RefreshPushTime: true,
+	})
+	c.Require().Nil(err)
+	c.False(created)
+	c.Equal(int64(1), id)
+	c.artMgr.AssertExpectations(c.T())
+
+	// reset the mock
+	c.SetupTest()
+
+	// same-tag re-push of an existing artifact forwards the refresh
+	// request to the tag controller, so the tag push time is refreshed too
+	c.artMgr.On("GetByDigest", mock.Anything, mock.Anything, mock.Anything).Return(&artifact.Artifact{
+		ID:           1,
+		RepositoryID: 1,
+		PushTime:     oldPushTime,
+	}, nil)
+	c.artMgr.On("Update", mock.Anything, mock.Anything, "PushTime").Return(nil).Once()
+	c.tagCtl.On("Ensure").Return(int64(1), nil)
+	c.proCtl.On("GetByName", mock.Anything, mock.Anything).Return(&projectModel.Project{ProjectID: 1, Name: "library", RegistryID: 0}, nil)
+	created, id, err = c.ctl.Ensure(orm.NewContext(nil, &ormtesting.FakeOrmer{}), "library/hello-world", digest, &ArtOption{
+		Tags:            []string{"latest"},
+		RefreshPushTime: true,
+	})
+	c.Require().Nil(err)
+	c.False(created)
+	c.Equal(int64(1), id)
+	tagOptions := &tag.EnsureOptions{}
+	for _, opt := range c.tagCtl.EnsureOptions {
+		opt(tagOptions)
+	}
+	c.True(tagOptions.RefreshPushTime)
+	c.artMgr.AssertExpectations(c.T())
+	c.tagCtl.AssertExpectations(c.T())
+
+	// reset the mock
+	c.SetupTest()
+
+	// without RefreshPushTime (e.g. an internal copy), ensuring an
+	// existing artifact and tag leaves both push times untouched
+	c.artMgr.On("GetByDigest", mock.Anything, mock.Anything, mock.Anything).Return(&artifact.Artifact{
+		ID:           1,
+		RepositoryID: 1,
+		PushTime:     oldPushTime,
+	}, nil)
+	c.tagCtl.On("Ensure").Return(int64(1), nil)
+	c.proCtl.On("GetByName", mock.Anything, mock.Anything).Return(&projectModel.Project{ProjectID: 1, Name: "library", RegistryID: 0}, nil)
+	created, id, err = c.ctl.Ensure(orm.NewContext(nil, &ormtesting.FakeOrmer{}), "library/hello-world", digest, &ArtOption{
+		Tags: []string{"latest"},
+	})
+	c.Require().Nil(err)
+	c.False(created)
+	c.Equal(int64(1), id)
+	c.artMgr.AssertNotCalled(c.T(), "Update", mock.Anything, mock.Anything, mock.Anything)
+	tagOptions = &tag.EnsureOptions{}
+	for _, opt := range c.tagCtl.EnsureOptions {
+		opt(tagOptions)
+	}
+	c.False(tagOptions.RefreshPushTime)
+}
+
 func (c *controllerTestSuite) TestCount() {
 	c.artMgr.On("Count", mock.Anything, mock.Anything).Return(int64(1), nil)
 	total, err := c.ctl.Count(nil, nil)

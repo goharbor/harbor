@@ -118,6 +118,8 @@ func (c *controller) EnsureTag(ctx context.Context, art lib.ArtifactInfo, tagNam
 	if a == nil {
 		return fmt.Errorf("the artifact is not ready yet, failed to tag it to %v", tagName)
 	}
+	// a proxy-cache fill is not a client push, so the tag push time is
+	// intentionally not refreshed here (no tag.WithRefreshPushTime())
 	tagID, err := tag.Ctl.Ensure(ctx, a.RepositoryID, a.Artifact.ID, tagName)
 	if err != nil {
 		return err

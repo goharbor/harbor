@@ -160,6 +160,12 @@ type controller struct {
 type ArtOption struct {
 	Tags []string
 	Accs []*accessorymodel.AccessoryData
+	// RefreshPushTime refreshes the push time of the artifact (and of the
+	// tags in Tags) when they already exist. It should only be set for a
+	// genuine client push, not for internal ensures such as artifact
+	// copies, so that those do not keep the artifact alive under a
+	// "pushed within the last N days" retention rule.
+	RefreshPushTime bool
 }
 
 func (c *controller) Ensure(ctx context.Context, repository, digest string, option *ArtOption) (bool, int64, error) {
@@ -168,8 +174,12 @@ func (c *controller) Ensure(ctx context.Context, repository, digest string, opti
 		return false, 0, err
 	}
 	if option != nil {
-		for _, tag := range option.Tags {
-			if _, err = c.tagCtl.Ensure(ctx, artifact.RepositoryID, artifact.ID, tag); err != nil {
+		for _, tagName := range option.Tags {
+			var tagOpts []tag.EnsureOption
+			if option.RefreshPushTime {
+				tagOpts = append(tagOpts, tag.WithRefreshPushTime())
+			}
+			if _, err = c.tagCtl.Ensure(ctx, artifact.RepositoryID, artifact.ID, tagName, tagOpts...); err != nil {
 				return false, 0, err
 			}
 		}
@@ -177,6 +187,21 @@ func (c *controller) Ensure(ctx context.Context, repository, digest string, opti
 			if err = c.accessoryMgr.Ensure(ctx, artifact.Digest, artifact.RepositoryName, artifact.ID, acc.ArtifactID, acc.Size, acc.Digest, acc.Type); err != nil {
 				return false, 0, err
 			}
+		}
+	}
+
+	// A genuine client re-push of an existing artifact refreshes its push
+	// time, so that retention rules based on push time judge the artifact
+	// by the latest push rather than the first one. This is done after the
+	// tags are ensured, so a rejected tag (e.g. moving an immutable tag)
+	// does not refresh the artifact either. Internal ensures such as
+	// artifact copies do not request the refresh and leave the push time
+	// untouched. A newly created artifact already has the current time as
+	// its push time.
+	if !created && option != nil && option.RefreshPushTime {
+		artifact.PushTime = time.Now()
+		if err = c.artMgr.Update(ctx, artifact, "PushTime"); err != nil {
+			return false, 0, err
 		}
 	}
 
@@ -589,6 +614,8 @@ ensureArt:
 		tags = append(tags, tag.Name)
 	}
 	// ensure the parent artifact exist in the database
+	// RefreshPushTime is intentionally not set: a copy is not a client
+	// push and must not refresh the push time of an existing artifact
 	artopt := &ArtOption{
 		Tags: tags,
 	}

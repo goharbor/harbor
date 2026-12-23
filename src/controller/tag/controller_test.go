@@ -57,20 +57,52 @@ func (c *controllerTestSuite) SetupTest() {
 
 func (c *controllerTestSuite) TestEnsureTag() {
 	// the tag already exists under the repository and is attached to the artifact
-	c.tagMgr.On("List", mock.Anything, mock.Anything).Return([]*tag.Tag{
-		{
-			ID:           1,
-			RepositoryID: 1,
-			ArtifactID:   1,
-			Name:         "latest",
-		},
-	}, nil)
+	// without WithRefreshPushTime (e.g. a proxy-cache fill), the push time
+	// must not be refreshed
+	oldPushTime := time.Now().Add(-24 * time.Hour)
+	existingTag := &tag.Tag{
+		ID:           1,
+		RepositoryID: 1,
+		ArtifactID:   1,
+		Name:         "latest",
+		PushTime:     oldPushTime,
+	}
+	c.tagMgr.On("List", mock.Anything, mock.Anything).Return([]*tag.Tag{existingTag}, nil)
 	c.artMgr.On("Get", mock.Anything, mock.Anything).Return(&pkg_artifact.Artifact{
 		ID: 1,
 	}, nil)
 	mock.OnAnything(c.immutableMtr, "Match").Return(false, nil)
 	_, err := c.ctl.Ensure(orm.NewContext(nil, &ormtesting.FakeOrmer{}), 1, 1, "latest")
 	c.Require().Nil(err)
+	c.tagMgr.AssertExpectations(c.T())
+	c.tagMgr.AssertNotCalled(c.T(), "Update", mock.Anything, mock.Anything, mock.Anything)
+	c.Equal(oldPushTime, existingTag.PushTime)
+
+	// reset the mock
+	c.SetupTest()
+
+	// the tag already exists and is attached to the artifact, and a genuine
+	// client re-push requests a push time refresh: the push time moves,
+	// even though the tag is immutable, as the tag itself does not move
+	existingTag = &tag.Tag{
+		ID:           1,
+		RepositoryID: 1,
+		ArtifactID:   1,
+		Name:         "latest",
+		PushTime:     oldPushTime,
+	}
+	c.tagMgr.On("List", mock.Anything, mock.Anything).Return([]*tag.Tag{existingTag}, nil)
+	c.tagMgr.On("Update", mock.Anything, mock.MatchedBy(func(t *tag.Tag) bool {
+		return t.ID == 1 && t.PushTime.After(oldPushTime)
+	}), "PushTime").Return(nil).Once()
+	c.artMgr.On("Get", mock.Anything, mock.Anything).Return(&pkg_artifact.Artifact{
+		ID: 1,
+	}, nil)
+	mock.OnAnything(c.immutableMtr, "Match").Return(true, nil)
+	_, err = c.ctl.Ensure(orm.NewContext(nil, &ormtesting.FakeOrmer{}), 1, 1, "latest", WithRefreshPushTime())
+	c.Require().Nil(err)
+	// the MatchedBy expectation above only matches an Update carrying a
+	// push time later than the original one
 	c.tagMgr.AssertExpectations(c.T())
 
 	// reset the mock

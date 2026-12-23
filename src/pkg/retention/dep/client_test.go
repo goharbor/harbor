@@ -17,6 +17,7 @@ package dep
 import (
 	"net/http"
 	"testing"
+	"time"
 
 	jmodels "github.com/goharbor/harbor/src/common/job/models"
 	modelsv2 "github.com/goharbor/harbor/src/controller/artifact"
@@ -142,4 +143,62 @@ func (c *clientTestSuite) TestInjectVendorType() {
 
 func TestClientTestSuite(t *testing.T) {
 	suite.Run(t, new(clientTestSuite))
+}
+
+// rePushedCoreClient returns an artifact first pushed 30 days ago and
+// re-pushed just now: creation_time is old, push_time is fresh.
+type rePushedCoreClient struct {
+	clients.DumbCoreClient
+	creationTime time.Time
+	pushTime     time.Time
+}
+
+func (f *rePushedCoreClient) ListAllArtifacts(project, repository string) ([]*modelsv2.Artifact, error) {
+	image := &modelsv2.Artifact{}
+	image.Digest = "sha256:123456"
+	image.CreationTime = f.creationTime
+	image.PushTime = f.pushTime
+	image.Tags = []*tag.Tag{
+		{
+			Tag: model_tag.Tag{
+				Name:     "latest",
+				PushTime: f.pushTime,
+			},
+		},
+	}
+	return []*modelsv2.Artifact{image}, nil
+}
+
+// A re-push refreshes push_time only: the retention candidate must
+// report the original creation time (age) separately from the fresh
+// pushed time (push window), so a "pushed within the last # days"
+// rule keeps the artifact while its age stays truthful.
+func TestGetCandidatesCreationTimeSeparateFromPushTime(t *testing.T) {
+	now := time.Now()
+	creation := now.Add(-30 * 24 * time.Hour)
+	client := &basicClient{coreClient: &rePushedCoreClient{creationTime: creation, pushTime: now}}
+	candidates, err := client.GetCandidates(&selector.Repository{
+		Kind:      selector.Image,
+		Namespace: "library",
+		Name:      "hello-world",
+	})
+	require.NoError(t, err)
+	require.Len(t, candidates, 1)
+	assert.Equal(t, creation.Unix(), candidates[0].CreationTime)
+	assert.Equal(t, now.Unix(), candidates[0].PushedTime)
+}
+
+// Artifacts recorded before creation_time existed fall back to
+// push_time as their creation time.
+func TestGetCandidatesCreationTimeFallback(t *testing.T) {
+	push := time.Now().Add(-48 * time.Hour)
+	client := &basicClient{coreClient: &rePushedCoreClient{pushTime: push}}
+	candidates, err := client.GetCandidates(&selector.Repository{
+		Kind:      selector.Image,
+		Namespace: "library",
+		Name:      "hello-world",
+	})
+	require.NoError(t, err)
+	require.Len(t, candidates, 1)
+	assert.Equal(t, push.Unix(), candidates[0].CreationTime)
 }
