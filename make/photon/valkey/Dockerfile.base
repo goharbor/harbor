@@ -1,11 +1,29 @@
 FROM goharbor/photon:5.0-legacy
 
-# Reserve GID 999 for existing data volumes before shadow creates the utmp group.
-RUN if grep -Eq '^(valkey:|[^:]*:[^:]*:999:)' /etc/group; then \
-        echo 'Cannot reserve GID 999 for valkey: group name or GID already in use.' >&2; \
-        exit 1; \
-    fi \
-    && printf 'valkey:x:999:\n' >> /etc/group \
-    && tdnf install -y shadow >> /dev/null \
-    && useradd -u 999 -g 999 -c "Valkey Database Server" -d /var/lib/redis -s /sbin/nologin -m valkey
+# Terminate the final record so read sees it and new entries start on a new line.
+# Reserve GID 999 before package scripts can allocate it to utmp.
+RUN set -e; \
+    for file in /etc/group /etc/passwd; do \
+        while IFS= read -r line; do :; done < "$file"; \
+        if [ -n "$line" ]; then printf '\n' >> "$file"; fi; \
+    done; \
+    group_exists=false; \
+    while IFS=: read -r name password gid members; do \
+        case "$name:$gid" in \
+            valkey:999) group_exists=true ;; \
+            valkey:*|*:999) echo "Conflicting group: $name ($gid)" >&2; exit 1 ;; \
+        esac; \
+    done < /etc/group; \
+    if [ "$group_exists" = false ]; then echo 'valkey:x:999:' >> /etc/group; fi; \
+    tdnf install -y shadow >> /dev/null; \
+    user_exists=false; \
+    while IFS=: read -r name password uid gid rest; do \
+        case "$name:$uid:$gid" in \
+            valkey:999:999) user_exists=true ;; \
+            valkey:*|*:999:*) echo "Conflicting user: $name ($uid:$gid)" >&2; exit 1 ;; \
+        esac; \
+    done < /etc/passwd; \
+    if [ "$user_exists" = false ]; then \
+        useradd -u 999 -g 999 -c "Valkey Database Server" -d /var/lib/redis -s /sbin/nologin -m valkey; \
+    fi
 RUN tdnf install -y valkey && tdnf clean all

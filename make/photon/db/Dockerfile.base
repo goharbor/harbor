@@ -12,14 +12,32 @@ FROM goharbor/photon:5.0-legacy
 
 ENV PGDATA=/var/lib/postgresql/data
 
-# Reserve GID 999 for existing data volumes before shadow creates the utmp group.
-RUN if grep -Eq '^(postgres:|[^:]*:[^:]*:999:)' /etc/group; then \
-        echo 'Cannot reserve GID 999 for postgres: group name or GID already in use.' >&2; \
-        exit 1; \
-    fi \
-    && printf 'postgres:x:999:\n' >> /etc/group \
-    && tdnf install -y shadow >> /dev/null \
-    && useradd -m -r -g postgres --uid=999 postgres
+# Terminate the final record so read sees it and new entries start on a new line.
+# Reserve GID 999 before package scripts can allocate it to utmp.
+RUN set -e; \
+    for file in /etc/group /etc/passwd; do \
+        while IFS= read -r line; do :; done < "$file"; \
+        if [ -n "$line" ]; then printf '\n' >> "$file"; fi; \
+    done; \
+    group_exists=false; \
+    while IFS=: read -r name password gid members; do \
+        case "$name:$gid" in \
+            postgres:999) group_exists=true ;; \
+            postgres:*|*:999) echo "Conflicting group: $name ($gid)" >&2; exit 1 ;; \
+        esac; \
+    done < /etc/group; \
+    if [ "$group_exists" = false ]; then echo 'postgres:x:999:' >> /etc/group; fi; \
+    tdnf install -y shadow >> /dev/null; \
+    user_exists=false; \
+    while IFS=: read -r name password uid gid rest; do \
+        case "$name:$uid:$gid" in \
+            postgres:999:999) user_exists=true ;; \
+            postgres:*|*:999:*) echo "Conflicting user: $name ($uid:$gid)" >&2; exit 1 ;; \
+        esac; \
+    done < /etc/passwd; \
+    if [ "$user_exists" = false ]; then \
+        useradd -m -r -g postgres --uid=999 postgres; \
+    fi
 
 # Install pg18 (target version) + helpers. The base enables only the pinned
 # photon-snapshot repo, so temporarily enable all repos + un-pin the snapshot to
