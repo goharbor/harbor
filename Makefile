@@ -125,8 +125,8 @@ PREPARE_VERSION_NAME=versions
 
 #versions
 REGISTRYVERSION=v2.8.3-patch-redis
-TRIVYVERSION=v0.76.2
-TRIVYADAPTERVERSION=v0.40.1
+TRIVYVERSION=v0.77.0
+TRIVYADAPTERVERSION=v0.41.0-rc1
 NODEBUILDIMAGE=node:22.22.3
 
 # version of registry for pulling the source code

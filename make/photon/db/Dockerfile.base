@@ -12,8 +12,13 @@ FROM goharbor/photon:5.0-legacy
 
 ENV PGDATA=/var/lib/postgresql/data
 
-RUN tdnf install -y shadow >> /dev/null \
-    && groupadd -r postgres --gid=999 \
+# Reserve GID 999 for existing data volumes before shadow creates the utmp group.
+RUN if grep -Eq '^(postgres:|[^:]*:[^:]*:999:)' /etc/group; then \
+        echo 'Cannot reserve GID 999 for postgres: group name or GID already in use.' >&2; \
+        exit 1; \
+    fi \
+    && printf 'postgres:x:999:\n' >> /etc/group \
+    && tdnf install -y shadow >> /dev/null \
     && useradd -m -r -g postgres --uid=999 postgres
 
 # Install pg18 (target version) + helpers. The base enables only the pinned
