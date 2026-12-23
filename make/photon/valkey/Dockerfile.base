@@ -8,8 +8,13 @@ ARG VALKEY_SHA256
 
 # ---- amd64: use tdnf package (unchanged from original) ----
 FROM goharbor/photon:5.0 AS amd64-base
-RUN tdnf install -y shadow >> /dev/null \
-    && groupadd -g 999 valkey \
+# Reserve GID 999 for existing data volumes before shadow creates the utmp group.
+RUN if grep -Eq '^(valkey:|[^:]*:[^:]*:999:)' /etc/group; then \
+        echo 'Cannot reserve GID 999 for valkey: group name or GID already in use.' >&2; \
+        exit 1; \
+    fi \
+    && printf 'valkey:x:999:\n' >> /etc/group \
+    && tdnf install -y shadow >> /dev/null \
     && useradd -u 999 -g 999 -c "Valkey Database Server" -d /var/lib/redis -s /sbin/nologin -m valkey
 RUN tdnf install -y valkey && tdnf clean all
 
@@ -31,8 +36,13 @@ RUN curl -fsSL -o valkey.tar.gz \
 RUN strip /usr/local/bin/valkey-* || true
 
 FROM goharbor/photon:5.0 AS arm64-base
-RUN tdnf install -y shadow openssl >> /dev/null \
-    && groupadd -g 999 valkey \
+# Reserve GID 999 for existing data volumes before shadow creates the utmp group.
+RUN if grep -Eq '^(valkey:|[^:]*:[^:]*:999:)' /etc/group; then \
+        echo 'Cannot reserve GID 999 for valkey: group name or GID already in use.' >&2; \
+        exit 1; \
+    fi \
+    && printf 'valkey:x:999:\n' >> /etc/group \
+    && tdnf install -y shadow openssl >> /dev/null \
     && useradd -u 999 -g 999 -c "Valkey Database Server" -d /var/lib/redis -s /sbin/nologin -m valkey \
     && tdnf clean all
 COPY --from=arm64-builder /usr/local/bin/valkey-server /usr/local/bin/valkey-server
