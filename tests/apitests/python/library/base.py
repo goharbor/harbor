@@ -1,5 +1,6 @@
 # -*- coding: utf-8 -*-
 import os
+import shlex
 import subprocess
 import time
 
@@ -114,28 +115,55 @@ def getenv_bool(name: str, default: bool = False) -> bool:
     return val.strip().lower() in ( "true", "1")
 
 def restart_process(process):
-    if "dockerd" in process:
-        full_process_name = process
-    elif process == "containerd":
+    # Keep process lookup separate from startup arguments.
+    argv = shlex.split(process)
+    name = os.path.basename(argv[0]) if argv else ""
+    if name == "dockerd":
+        full_process_name = "dockerd"
+        # Match Start Docker Daemon Locally in Docker-Util.robot.
+        if os.getenv("NETWORK_TYPE", "public") == "private" and not any(
+                arg == "--iptables" or arg.startswith("--iptables=") for arg in argv[1:]):
+            argv.append("--iptables=false")
+    elif name == "containerd" and len(argv) == 1:
         full_process_name = "/usr/local/bin/containerd"
+        argv = [full_process_name]
     else:
-        raise Exception("Please input dockerd or containerd for process retarting.")
-    run_command_with_popen("ps aux |grep " + full_process_name)
-    for i in range(10):
-        pid = run_command_with_popen(["pidof " + full_process_name])
-        if pid in [None, ""]:
-            break
-        run_command_with_popen(["kill " + str(pid)])
-        time.sleep(3)
+        raise ValueError("Only dockerd and containerd can be restarted")
 
     run_command_with_popen("ps aux |grep " + full_process_name)
-    run_command_with_popen("rm -rf /var/lib/" + process + "/*")
-    run_command_with_popen(full_process_name + " > ./daemon-local.log 2>&1 &")
-    time.sleep(3)
-    pid = run_command_with_popen(["pidof " + full_process_name])
-    if pid in [None, ""]:
-        raise Exception("Failed to start process {}.".format(full_process_name))
-    run_command_with_popen("ps aux |grep " + full_process_name)
+    for _ in range(10):
+        pid = run_command_with_popen("pidof " + full_process_name)
+        if not pid or not pid.strip():
+            break
+        run_command_with_popen("kill " + pid.strip())
+        time.sleep(3)
+    else:
+        raise RuntimeError("Failed to stop process {}".format(full_process_name))
+
+    # Preserve the existing cleanup behavior; do not delete Docker's image store.
+    run_command_with_popen("rm -rf /var/lib/" + name + "/*")
+    log_path = "./daemon-{}-restart.log".format(name)
+    start_command = " ".join(shlex.quote(arg) for arg in argv)
+    run_command_with_popen("{} > {} 2>&1 &".format(start_command, log_path))
+    deadline = time.monotonic() + 60
+    while time.monotonic() < deadline:
+        pid = run_command_with_popen("pidof " + full_process_name)
+        if pid and pid.strip():
+            if name != "dockerd":
+                return
+            try:
+                result = subprocess.run(
+                    ["docker", "info"], stdout=subprocess.DEVNULL,
+                    stderr=subprocess.STDOUT, timeout=5, check=False)
+                if result.returncode == 0:
+                    return
+            except (OSError, subprocess.TimeoutExpired):
+                pass
+        time.sleep(2)
+
+    diagnostic = run_command_with_popen("tail -n 100 " + log_path) or "(no startup log)"
+    raise RuntimeError("Failed to start {} with command {!r}; log {}:\n{}".format(
+        full_process_name, start_command, log_path, diagnostic))
 
 def run_command_with_popen(command):
     try:

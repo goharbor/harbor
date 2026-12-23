@@ -332,7 +332,9 @@
         "GROUP_NAME_REQUIRED": "必須輸入群組名稱。",
         "NON_EXISTENT_GROUP": "群組名稱不存在。",
         "GROUP_ALREADY_ADDED": "群組已是此專案的成員。",
-        "BUILT_IN": "內建"
+        "BUILT_IN": "內建",
+        "BUILT_IN_ROLES": "內建角色",
+        "CUSTOM_ROLES": "自訂角色"
     },
     "ROBOT_ACCOUNT": {
         "NAME": "名稱",
@@ -1475,8 +1477,7 @@
         "SCANNED_BY": "掃描者：",
         "IMAGE_SCANNERS": "映像檔掃描器",
         "ALL_SCANNERS": "所有掃描器",
-        "HELP_INFO_1": "預設掃描器已安裝。若要安裝其他掃描器，請參考",
-        "HELP_INFO_2": "文件。",
+        "DEFAULT_SCANNER_INSTALLED": "預設掃描器已安裝。",
         "NO_DEFAULT_SCANNER": "沒有預設掃描器"
     },
     "DISTRIBUTION": {

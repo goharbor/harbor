@@ -15,6 +15,7 @@
 *** Settings ***
 Documentation  Harbor BATs
 Resource  ../../resources/Util.robot
+Resource  ../../resources/Harbor-Pages/Roles.robot
 Default Tags  Nightly
 
 *** Variables ***
@@ -23,6 +24,34 @@ ${SSH_USER}  root
 ${HARBOR_ADMIN}  admin
 
 *** Test Cases ***
+Test Case - Manage And Assign A Custom Role
+    [Tags]  custom_role
+    [Setup]  Set Up Custom Role Test
+    [Teardown]  Tear Down Custom Role Test
+    Init Chrome Driver
+    Sign In Harbor  ${HARBOR_URL}  ${HARBOR_ADMIN}  ${HARBOR_PASSWORD}
+    Open Roles Page
+    Create Custom Role  ${role_name}
+    Edit Custom Role  ${role_name}
+
+    Navigate To Projects
+    Go Into Project  ${project_name}  has_image=${false}
+    Switch To Member
+    Retry Element Click  ${project_member_add_button_xpath}
+    Retry Text Input  ${project_member_add_username_xpath}  ${user_name}
+    Retry Element Click  //add-member//label[normalize-space(.)='${role_name}']
+    Retry Element Click  ${project_member_add_confirmation_ok_xpath}
+    ${member_row}=  Set Variable  //clr-dg-row[.//clr-dg-cell[normalize-space(.)='${user_name}']]
+    Wait Until Page Contains Element  ${member_row}//clr-dg-cell[last()][normalize-space(.)='${role_name}']
+    Change Member Role  ${user_name}  Developer
+    Wait Until Page Contains Element  ${member_row}//clr-dg-cell[last()][normalize-space(.)='Developer']
+
+    Open Roles Page
+    Filter Object  ${role_name}
+    Open Role Action  ${role_name}  delete
+    Retry Element Click  ${delete_btn}
+    Wait Until Element Is Visible  //roles//clr-dg-placeholder[contains(., "We couldn't find any roles!")]
+
 Test Case - Create An New User
     [Tags]  create_new_user
     Init Chrome Driver
