@@ -515,6 +515,35 @@ func (suite *ControllerTestSuite) TestScanControllerGetReport() {
 	assert.Equal(suite.T(), 1, len(rep))
 }
 
+// TestScanControllerGetReportWithCollectCache ...
+func (suite *ControllerTestSuite) TestScanControllerGetReportWithCollectCache() {
+	arCtl := &artifacttesting.Controller{}
+	taskMgr := &tasktesting.Manager{}
+	c := *suite.c
+	c.ar = arCtl
+	c.taskMgr = taskMgr
+
+	mock.OnAnything(arCtl, "HasUnscannableLayer").Return(false, nil).Once()
+	mock.OnAnything(arCtl, "Walk").Return(nil).Run(func(args mock.Arguments) {
+		walkFn := args.Get(2).(func(*artifact.Artifact) error)
+		walkFn(suite.artifact)
+	}).Once()
+	mock.OnAnything(taskMgr, "ListScanTasksByReportUUID").Return([]*task.Task{
+		{ExtraAttrs: suite.makeExtraAttrs(int64(1), "rp-uuid-001")},
+	}, nil).Twice()
+	mock.OnAnything(suite.accessoryMgr, "List").Return(nil, nil)
+	mock.OnAnything(suite.c.reportConverter, "FromRelationalSchema").Return("", nil)
+
+	ctx := NewContextWithCollectCache(orm.NewContext(nil, &ormtesting.FakeOrmer{}), NewCollectCache())
+	for range 2 {
+		rep, err := c.GetReport(ctx, suite.artifact, []string{v1.MimeTypeNativeReport})
+		suite.Require().NoError(err)
+		suite.Len(rep, 1)
+	}
+	arCtl.AssertNumberOfCalls(suite.T(), "Walk", 1)
+	taskMgr.AssertExpectations(suite.T())
+}
+
 // TestScanControllerGetScanLog ...
 func (suite *ControllerTestSuite) TestScanControllerGetScanLog() {
 	mock.OnAnything(suite.ar, "HasUnscannableLayer").Return(false, nil).Once()
