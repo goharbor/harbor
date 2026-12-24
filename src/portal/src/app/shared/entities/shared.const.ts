@@ -76,6 +76,8 @@ export const enum ConfirmationTargets {
     STOPS_JOBS,
     PAUSE_JOBS,
     RESUME_JOBS,
+    SCAN_POLICY_DELETE,
+    SCAN_POLICY_STOP,
 }
 
 export const enum ActionType {

@@ -17,7 +17,9 @@ package scan
 import (
 	"bytes"
 	"context"
+	"encoding/json"
 	"fmt"
+	"maps"
 	"reflect"
 	"strings"
 	"sync"
@@ -388,13 +390,30 @@ func (bc *basicController) Stop(ctx context.Context, artifact *ar.Artifact, capT
 }
 
 func (bc *basicController) ScanAll(ctx context.Context, trigger string, async bool) (int64, error) {
-	extra := make(map[string]any)
+	return bc.startExecution(ctx, job.ScanAllVendorType, 0, trigger, nil, nil, nil, async)
+}
+
+func (bc *basicController) ScanArtifacts(ctx context.Context, vendorType string, vendorID int64, trigger string,
+	query *q.Query, match ArtifactMatcher, extra map[string]any) (int64, error) {
+	return bc.startExecution(ctx, vendorType, vendorID, trigger, query, match, extra, true)
+}
+
+// startExecution creates an execution for the vendor and scans the artifacts selected by the query and the matcher
+func (bc *basicController) startExecution(ctx context.Context, vendorType string, vendorID int64, trigger string,
+	query *q.Query, match ArtifactMatcher, extra map[string]any, async bool) (int64, error) {
+	attrs := make(map[string]any, len(extra)+1)
+	maps.Copy(attrs, extra)
 	if op := operator.FromContext(ctx); op != "" {
-		extra["operator"] = op
+		attrs["operator"] = op
 	}
-	executionID, err := bc.execMgr.Create(ctx, job.ScanAllVendorType, 0, trigger, extra)
+	executionID, err := bc.execMgr.Create(ctx, vendorType, vendorID, trigger, attrs)
 	if err != nil {
 		return 0, err
+	}
+	// the legacy scan all is not tracked: nothing checks whether it is still submitting
+	track := vendorType != job.ScanAllVendorType
+	if track {
+		bc.markSubmitting(ctx, executionID)
 	}
 
 	if async {
@@ -405,17 +424,17 @@ func (bc *basicController) ScanAll(ctx context.Context, trigger string, async bo
 				return err
 			})
 			if err != nil {
-				log.Errorf("failed to get the execution %d for the scan all", executionID)
+				log.Errorf("failed to get the execution %d for the %s scan", executionID, vendorType)
 				return
 			}
 
-			err = bc.startScanAll(ctx, executionID)
+			err = bc.scanArtifacts(ctx, executionID, query, match, track)
 			if err != nil {
-				log.Errorf("failed to start scan all, executionID=%d, error: %v", executionID, err)
+				log.Errorf("failed to start the %s scan, executionID=%d, error: %v", vendorType, executionID, err)
 			}
 		}(bc.makeCtx())
 	} else {
-		if err := bc.startScanAll(ctx, executionID); err != nil {
+		if err := bc.scanArtifacts(ctx, executionID, query, match, track); err != nil {
 			return 0, err
 		}
 	}
@@ -461,24 +480,107 @@ func (bc *basicController) isScanAllStopped(ctx context.Context, execID int64) b
 	return bc.cache().Contains(ctx, scanAllStoppedKey(execID))
 }
 
-func (bc *basicController) startScanAll(ctx context.Context, executionID int64) error {
-	batchSize := 50
+const (
+	// submittingTTL bounds how long an execution is reported as submitting after its
+	// submitter died without clearing the mark, for example on a core restart
+	submittingTTL = 5 * time.Minute
+	// submittingRefresh is how often a running submitter renews its mark
+	submittingRefresh = time.Minute
+)
 
-	summary := struct {
-		TotalCount        int `json:"total_count"`
-		SubmitCount       int `json:"submit_count"`
-		ConflictCount     int `json:"conflict_count"`
-		PreconditionCount int `json:"precondition_count"`
-		UnsupportCount    int `json:"unsupport_count"`
-		UnknowCount       int `json:"unknow_count"`
-	}{}
+func submittingKey(execID int64) string {
+	return fmt.Sprintf("scan_artifacts:execution_id:%d:submitting", execID)
+}
+
+func (bc *basicController) markSubmitting(ctx context.Context, execID int64) {
+	if err := bc.cache().Save(ctx, submittingKey(execID), "", submittingTTL); err != nil {
+		log.G(ctx).Errorf("failed to mark the execution %d as submitting, error: %v", execID, err)
+	}
+}
+
+func (bc *basicController) clearSubmitting(ctx context.Context, execID int64) {
+	if err := bc.cache().Delete(ctx, submittingKey(execID)); err != nil {
+		log.G(ctx).Errorf("failed to clear the submitting mark of the execution %d, error: %v", execID, err)
+	}
+}
+
+func (bc *basicController) IsSubmitting(ctx context.Context, executionID int64) bool {
+	return bc.cache().Contains(ctx, submittingKey(executionID))
+}
+
+// SummaryAttr is the extra attribute of an execution that holds its Summary.
+const SummaryAttr = "summary"
+
+// Summary counts the artifacts an execution that scans artifacts selected and submitted.
+type Summary struct {
+	TotalCount        int `json:"total_count"`
+	SubmitCount       int `json:"submit_count"`
+	ConflictCount     int `json:"conflict_count"`
+	PreconditionCount int `json:"precondition_count"`
+	UnsupportCount    int `json:"unsupport_count"`
+	UnknowCount       int `json:"unknow_count"`
+	// Error is the cause of a run that ended before every selected artifact was submitted
+	Error string `json:"error,omitempty"`
+	// MissingRefs lists the deleted resources the selection referenced, as recorded by the
+	// creator of the execution
+	MissingRefs any `json:"missing_refs,omitempty"`
+}
+
+// SummaryOf returns the summary recorded on the execution, empty when there is none.
+func SummaryOf(execution *task.Execution) (*Summary, error) {
+	summary := &Summary{}
+	value, ok := execution.ExtraAttrs[SummaryAttr]
+	if !ok {
+		return summary, nil
+	}
+	data, err := json.Marshal(value)
+	if err != nil {
+		return nil, err
+	}
+	if err := json.Unmarshal(data, summary); err != nil {
+		return nil, errors.Wrapf(err, "invalid summary of the execution %d", execution.ID)
+	}
+	return summary, nil
+}
+
+// scanArtifacts submits a scan of every artifact listed by the query that the matcher accepts,
+// all as tasks of the execution, and records the summary on the execution.
+// A nil query lists all artifacts except accessories; a nil matcher accepts every listed artifact.
+// When track is set, the execution is marked as submitting until the summary is recorded.
+func (bc *basicController) scanArtifacts(ctx context.Context, executionID int64, query *q.Query, match ArtifactMatcher, track bool) error {
+	batchSize := 50
+	if track {
+		// cleared after the summary and the final status are recorded
+		defer bc.clearSubmitting(bc.makeCtx(), executionID)
+	}
+	marked := time.Now()
+
+	summary := Summary{}
 	// with cancel function to signal downstream worker
 	ctx, cancel := context.WithCancel(ctx)
 	defer cancel()
 
-	for artifact := range ar.Iterator(ctx, batchSize, nil, nil) {
+	// runErr is an error that ended the listing early, so not every selected artifact was scanned
+	var runErr error
+	artifacts, listErrs := ar.IteratorWithErr(ctx, batchSize, query, nil)
+	for artifact := range artifacts {
 		if bc.isScanAllStopped(ctx, executionID) {
 			return errScanAllStopped
+		}
+		if track && time.Since(marked) > submittingRefresh {
+			bc.markSubmitting(ctx, executionID)
+			marked = time.Now()
+		}
+
+		if match != nil {
+			matched, err := match(ctx, artifact)
+			if err != nil {
+				runErr = errors.Wrapf(err, "failed to match artifact %s", artifact)
+				break
+			}
+			if !matched {
+				continue
+			}
 		}
 
 		summary.TotalCount++
@@ -508,22 +610,47 @@ func (bc *basicController) startScanAll(ctx context.Context, executionID int64) 
 			summary.SubmitCount++
 		}
 	}
+	if runErr == nil {
+		if err := <-listErrs; err != nil {
+			runErr = errors.Wrap(err, "failed to list artifacts")
+		}
+	}
+	if runErr != nil {
+		summary.Error = runErr.Error()
+	}
 
 	exec, err := bc.execMgr.Get(ctx, executionID)
 	if err != nil {
 		return err
 	}
 
+	// keep what the caller recorded in the summary when it created the execution
+	recorded, err := SummaryOf(exec)
+	if err != nil {
+		return err
+	}
+	summary.MissingRefs = recorded.MissingRefs
+
 	extraAttrs := exec.ExtraAttrs
 	if extraAttrs == nil {
-		extraAttrs = map[string]any{"summary": summary}
-	} else {
-		extraAttrs["summary"] = summary
+		extraAttrs = map[string]any{}
 	}
+	extraAttrs[SummaryAttr] = summary
 
 	if err := bc.execMgr.UpdateExtraAttrs(ctx, executionID, extraAttrs); err != nil {
-		log.Errorf("failed to set the summary info for the scan all execution, error: %v", err)
+		log.Errorf("failed to set the summary info for the execution %d, error: %v", executionID, err)
 		return err
+	}
+
+	if runErr != nil {
+		// when scan jobs were already submitted, their status changes refresh the execution
+		// status later, so the error is also kept in the summary for keepRunError
+		message := endedEarlyMessage(summary.TotalCount, summary.SubmitCount, summary.Error)
+		if err := bc.execMgr.MarkError(ctx, executionID, message); err != nil {
+			log.Errorf("failed to mark the execution %d to be error, error: %v", executionID, err)
+			return err
+		}
+		return nil
 	}
 
 	if summary.SubmitCount > 0 { // at least one artifact submitted to the job service
@@ -1177,4 +1304,8 @@ func parseOptions(options ...Option) (*Options, error) {
 	}
 
 	return ops, nil
+}
+
+func endedEarlyMessage(found, submitted int, cause string) string {
+	return fmt.Sprintf("%d artifact(s) found, %d scan job(s) submitted, but the run ended early: %s", found, submitted, cause)
 }

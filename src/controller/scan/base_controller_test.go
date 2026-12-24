@@ -19,6 +19,8 @@ import (
 	"encoding/base64"
 	"encoding/json"
 	"fmt"
+	"reflect"
+	"strings"
 	"testing"
 	"time"
 
@@ -673,6 +675,72 @@ func (suite *ControllerTestSuite) TestScanAll() {
 		_, err := suite.c.ScanAll(ctx, "SCHEDULE", false)
 		suite.NoError(err)
 	}
+}
+
+func (suite *ControllerTestSuite) TestScanArtifactsListError() {
+	executionID := int64(21)
+	suite.cache.On("Save", mock.Anything, submittingKey(executionID), mock.Anything, mock.Anything).Return(nil).Once()
+	suite.cache.On("Delete", mock.Anything, submittingKey(executionID)).Return(nil).Once()
+	suite.execMgr.On("Create", mock.Anything, "SCAN_POLICY", int64(3), "MANUAL", mock.Anything).Return(executionID, nil).Once()
+	mock.OnAnything(suite.artifactCtl, "List").Return(nil, fmt.Errorf("database is down")).Once()
+	suite.execMgr.On("Get", mock.Anything, executionID).Return(&task.Execution{ID: executionID}, nil).Once()
+	mock.OnAnything(suite.execMgr, "UpdateExtraAttrs").Return(nil).Once()
+	suite.execMgr.On("MarkError", mock.Anything, executionID, testifymock.MatchedBy(func(message string) bool {
+		return strings.Contains(message, "failed to list artifacts")
+	})).Return(nil).Once()
+
+	_, err := suite.c.startExecution(context.TODO(), "SCAN_POLICY", 3, "MANUAL", q.New(q.KeyWords{"ProjectID": int64(1)}), nil, nil, false)
+	suite.NoError(err)
+	suite.execMgr.AssertExpectations(suite.T())
+}
+
+func (suite *ControllerTestSuite) TestScanArtifactsMatcher() {
+	{
+		// the matcher rejects the only artifact; the missing references recorded at creation are kept
+		executionID := int64(22)
+		missingRefs := map[string]any{"project_ids": []any{float64(2)}}
+		suite.cache.On("Save", mock.Anything, submittingKey(executionID), mock.Anything, mock.Anything).Return(nil).Once()
+		suite.cache.On("Delete", mock.Anything, submittingKey(executionID)).Return(nil).Once()
+		suite.execMgr.On("Create", mock.Anything, "SCAN_POLICY", int64(3), "MANUAL", mock.Anything).Return(executionID, nil).Once()
+		mock.OnAnything(suite.artifactCtl, "List").Return([]*artifact.Artifact{suite.artifact}, nil).Once()
+		suite.cache.On("Contains", mock.Anything, scanAllStoppedKey(executionID)).Return(false).Once()
+		suite.execMgr.On("Get", mock.Anything, executionID).Return(&task.Execution{ID: executionID, ExtraAttrs: map[string]any{
+			SummaryAttr: map[string]any{"total_count": float64(0), "missing_refs": missingRefs},
+		}}, nil).Once()
+		suite.execMgr.On("UpdateExtraAttrs", mock.Anything, executionID, testifymock.MatchedBy(func(attrs map[string]any) bool {
+			summary, ok := attrs[SummaryAttr].(Summary)
+			return ok && summary.TotalCount == 0 && reflect.DeepEqual(missingRefs, summary.MissingRefs)
+		})).Return(nil).Once()
+		suite.execMgr.On("MarkDone", mock.Anything, executionID, "no artifact found").Return(nil).Once()
+
+		reject := func(context.Context, *artifact.Artifact) (bool, error) { return false, nil }
+		_, err := suite.c.startExecution(context.TODO(), "SCAN_POLICY", 3, "MANUAL", nil, reject, nil, false)
+		suite.NoError(err)
+	}
+	{
+		// a matcher error ends the run with an error
+		executionID := int64(23)
+		suite.cache.On("Save", mock.Anything, submittingKey(executionID), mock.Anything, mock.Anything).Return(nil).Once()
+		suite.cache.On("Delete", mock.Anything, submittingKey(executionID)).Return(nil).Once()
+		suite.execMgr.On("Create", mock.Anything, "SCAN_POLICY", int64(3), "MANUAL", mock.Anything).Return(executionID, nil).Once()
+		mock.OnAnything(suite.artifactCtl, "List").Return([]*artifact.Artifact{suite.artifact}, nil).Once()
+		suite.cache.On("Contains", mock.Anything, scanAllStoppedKey(executionID)).Return(false).Once()
+		suite.execMgr.On("Get", mock.Anything, executionID).Return(&task.Execution{ID: executionID}, nil).Once()
+		mock.OnAnything(suite.execMgr, "UpdateExtraAttrs").Return(nil).Once()
+		suite.execMgr.On("MarkError", mock.Anything, executionID, testifymock.MatchedBy(func(message string) bool {
+			return strings.Contains(message, "failed to match artifact")
+		})).Return(nil).Once()
+
+		fail := func(context.Context, *artifact.Artifact) (bool, error) { return false, fmt.Errorf("tag error") }
+		_, err := suite.c.startExecution(context.TODO(), "SCAN_POLICY", 3, "MANUAL", nil, fail, nil, false)
+		suite.NoError(err)
+	}
+	suite.execMgr.AssertExpectations(suite.T())
+}
+
+func (suite *ControllerTestSuite) TestIsSubmitting() {
+	suite.cache.On("Contains", mock.Anything, submittingKey(31)).Return(true).Once()
+	suite.True(suite.c.IsSubmitting(context.TODO(), 31))
 }
 
 func (suite *ControllerTestSuite) TestStopScanAll() {
