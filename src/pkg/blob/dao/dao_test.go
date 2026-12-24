@@ -15,6 +15,7 @@
 package dao
 
 import (
+	"context"
 	"testing"
 	"time"
 
@@ -334,10 +335,11 @@ func (suite *DaoTestSuite) TestFindBlobsShouldUnassociatedWithProjectBatching() 
 		defer suite.ExecSQL(`DELETE FROM artifact WHERE project_id = ?`, projectID)
 
 		// Create blobs with a mix of associated and unassociated.
-		// The first 100 are associated with the artifact; the last 10 are not.
-		const total = 110
-		const associated = 100
+		// Span multiple query batches with a partial final batch.
+		const total = 205
+		const associated = 101
 		var ol q.OrList
+		var unassociated []string
 		for i := 0; i < total; i++ {
 			digest := suite.DigestString()
 			blobID, err := suite.dao.CreateBlob(ctx, &models.Blob{Digest: digest})
@@ -346,6 +348,8 @@ func (suite *DaoTestSuite) TestFindBlobsShouldUnassociatedWithProjectBatching() 
 			}
 			if i < associated {
 				suite.dao.CreateArtifactAndBlob(ctx, artifact, digest)
+			} else {
+				unassociated = append(unassociated, digest)
 			}
 			ol.Values = append(ol.Values, digest)
 		}
@@ -357,7 +361,56 @@ func (suite *DaoTestSuite) TestFindBlobsShouldUnassociatedWithProjectBatching() 
 		results, err := suite.dao.FindBlobsShouldUnassociatedWithProject(ctx, projectID, blobs)
 		suite.Nil(err)
 		suite.Len(results, total-associated)
+		var resultDigests []string
+		for _, blob := range results {
+			resultDigests = append(resultDigests, blob.Digest)
+		}
+		suite.ElementsMatch(unassociated, resultDigests)
 	})
+}
+
+func (suite *DaoTestSuite) TestFindBlobsShouldUnassociatedWithProjectScope() {
+	ctx := suite.Context()
+	suite.WithProject(func(projectID int64, _ string) {
+		suite.WithProject(func(otherProjectID int64, _ string) {
+			sharedArtifact := suite.DigestString()
+			otherArtifact := suite.DigestString()
+			sql := `INSERT INTO artifact ("type", media_type, manifest_media_type, digest, project_id, repository_id, repository_name, artifact_type) VALUES ('image', 'media_type', 'manifest_media_type', ?, ?, ?, 'library/hello-world', 'artifact_type')`
+			suite.ExecSQL(sql, sharedArtifact, projectID, 10)
+			suite.ExecSQL(sql, sharedArtifact, otherProjectID, 11)
+			suite.ExecSQL(sql, otherArtifact, otherProjectID, 11)
+			defer suite.ExecSQL(`DELETE FROM artifact WHERE project_id IN (?, ?)`, projectID, otherProjectID)
+
+			shared := &models.Blob{Digest: suite.DigestString()}
+			other := &models.Blob{Digest: suite.DigestString(), Size: 123}
+			orphan := &models.Blob{Digest: suite.DigestString(), Size: 456}
+			_, err := suite.dao.CreateArtifactAndBlob(ctx, sharedArtifact, shared.Digest)
+			suite.Require().NoError(err)
+			_, err = suite.dao.CreateArtifactAndBlob(ctx, otherArtifact, other.Digest)
+			suite.Require().NoError(err)
+
+			// References in another project must not keep a blob associated here.
+			// Preserve input order, duplicate entries, and the original blob values.
+			blobs := []*models.Blob{other, shared, orphan, other}
+			results, err := suite.dao.FindBlobsShouldUnassociatedWithProject(ctx, projectID, blobs)
+			suite.Require().NoError(err)
+			suite.Equal([]*models.Blob{other, orphan, other}, results)
+
+			// The same artifact digest can exist in multiple projects. Removing it
+			// from this project must not count the other project's reference.
+			suite.ExecSQL(`DELETE FROM artifact WHERE project_id = ?`, projectID)
+			results, err = suite.dao.FindBlobsShouldUnassociatedWithProject(ctx, projectID, blobs)
+			suite.Require().NoError(err)
+			suite.Equal(blobs, results)
+		})
+	})
+}
+
+func (suite *DaoTestSuite) TestFindBlobsShouldUnassociatedWithProjectEmpty() {
+	// Empty input must not require a database context.
+	results, err := suite.dao.FindBlobsShouldUnassociatedWithProject(context.Background(), 1, nil)
+	suite.NoError(err)
+	suite.Nil(results)
 }
 
 func (suite *DaoTestSuite) TestCreateProjectBlob() {

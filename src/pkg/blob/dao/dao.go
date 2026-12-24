@@ -247,33 +247,33 @@ func (d *dao) FindBlobsShouldUnassociatedWithProject(ctx context.Context, projec
 		return nil, err
 	}
 
-	// Build a VALUES list for all blob digests and use EXISTS to check
-	// association. EXISTS short-circuits on the first match, and targeting
-	// one digest at a time gives the planner high selectivity to use the index.
-	valueParts := make([]string, len(blobs))
-	params := make([]interface{}, len(blobs)+1)
-	for i, blob := range blobs {
-		valueParts[i] = "(?)"
-		params[i] = blob.Digest
-	}
-	params[len(blobs)] = projectID
-
-	sql := `SELECT v.digest_blob FROM (VALUES ` + strings.Join(valueParts, ", ") + `) AS v(digest_blob)
-WHERE EXISTS (
+	// Give each digest an independent EXISTS so PostgreSQL can use its frequency
+	// statistics to choose the join order. A correlated VALUES batch hides this
+	// selectivity and can scan every reference to a common blob for a small project.
+	const lookup = `SELECT ?::text AS digest_blob WHERE EXISTS (
   SELECT 1 FROM artifact a
   JOIN artifact_blob b ON a.digest = b.digest_af
-  WHERE a.project_id = ? AND b.digest_blob = v.digest_blob
+  WHERE a.project_id = ? AND b.digest_blob = ?
 )`
+	// Bound planning work and parameter count while avoiding a round trip per blob.
+	const batchSize = 100
+	shouldAssociated := make(map[string]bool)
+	for start := 0; start < len(blobs); start += batchSize {
+		batch := blobs[start:min(start+batchSize, len(blobs))]
+		queries := make([]string, 0, len(batch))
+		params := make([]any, 0, len(batch)*3)
+		for _, blob := range batch {
+			queries = append(queries, lookup)
+			params = append(params, blob.Digest, projectID, blob.Digest)
+		}
 
-	var digests []string
-	_, err = o.Raw(sql, params...).QueryRows(&digests)
-	if err != nil {
-		return nil, err
-	}
-
-	shouldAssociated := map[string]bool{}
-	for _, digest := range digests {
-		shouldAssociated[digest] = true
+		var digests []string
+		if _, err := o.Raw(strings.Join(queries, " UNION ALL "), params...).QueryRows(&digests); err != nil {
+			return nil, err
+		}
+		for _, digest := range digests {
+			shouldAssociated[digest] = true
+		}
 	}
 
 	var results []*models.Blob
