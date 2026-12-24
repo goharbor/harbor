@@ -16,20 +16,26 @@ package token
 
 import (
 	"context"
-	"crypto/rsa"
+	"crypto/ecdsa"
+	"crypto/elliptic"
+	"crypto/rand"
 	"crypto/x509"
+	"crypto/x509/pkix"
 	"encoding/pem"
 	"fmt"
+	"math/big"
 	"net/url"
 	"os"
 	"path"
 	"runtime"
 	"slices"
 	"testing"
+	"time"
 
 	"github.com/docker/distribution/registry/auth/token"
-	jwt "github.com/golang-jwt/jwt/v5"
+	"github.com/docker/libtrust"
 	"github.com/stretchr/testify/assert"
+	"github.com/stretchr/testify/require"
 
 	"github.com/goharbor/harbor/src/common/rbac"
 	"github.com/goharbor/harbor/src/common/rbac/project"
@@ -40,6 +46,7 @@ import (
 	_ "github.com/goharbor/harbor/src/pkg/config/db"
 	_ "github.com/goharbor/harbor/src/pkg/config/inmemory"
 	proModels "github.com/goharbor/harbor/src/pkg/project/models"
+	v2 "github.com/goharbor/harbor/src/pkg/token/claims/v2"
 )
 
 func TestMain(m *testing.M) {
@@ -110,58 +117,81 @@ func getKeyAndCertPath() (string, string) {
 	return path.Join(path.Dir(f), "test/private_key.pem"), path.Join(path.Dir(f), "test/root.crt")
 }
 
-func getPublicKey(crtPath string) (*rsa.PublicKey, error) {
+func getCert(t *testing.T, crtPath string) *x509.Certificate {
 	crt, err := os.ReadFile(crtPath)
-	if err != nil {
-		return nil, err
-	}
+	require.NoError(t, err)
 	block, _ := pem.Decode(crt)
 	cert, err := x509.ParseCertificate(block.Bytes)
-	if err != nil {
-		return nil, err
-	}
-	return cert.PublicKey.(*rsa.PublicKey), nil
+	require.NoError(t, err)
+	return cert
 }
 
-type harborClaims struct {
-	jwt.RegisteredClaims
-	// Private claims
-	Access []*token.ResourceActions `json:"access"`
+// p384KeyAndCert writes a P-384 key and a self-signed certificate for it, as a token key and the registry's root bundle.
+func p384KeyAndCert(t *testing.T) (string, string) {
+	k, err := ecdsa.GenerateKey(elliptic.P384(), rand.Reader)
+	require.NoError(t, err)
+	keyDER, err := x509.MarshalECPrivateKey(k)
+	require.NoError(t, err)
+	tmpl := &x509.Certificate{
+		SerialNumber:          big.NewInt(1),
+		Subject:               pkix.Name{CommonName: "harbor-token-issuer"},
+		NotBefore:             time.Now().Add(-time.Hour),
+		NotAfter:              time.Now().Add(time.Hour),
+		IsCA:                  true,
+		BasicConstraintsValid: true,
+		KeyUsage:              x509.KeyUsageDigitalSignature | x509.KeyUsageCertSign,
+	}
+	crtDER, err := x509.CreateCertificate(rand.Reader, tmpl, tmpl, k.Public(), k)
+	require.NoError(t, err)
+	dir := t.TempDir()
+	keyPath, crtPath := path.Join(dir, "private_key.pem"), path.Join(dir, "root.crt")
+	require.NoError(t, os.WriteFile(keyPath, pem.EncodeToMemory(&pem.Block{Type: "EC PRIVATE KEY", Bytes: keyDER}), 0o600))
+	require.NoError(t, os.WriteFile(crtPath, pem.EncodeToMemory(&pem.Block{Type: "CERTIFICATE", Bytes: crtDER}), 0o600))
+	return keyPath, crtPath
 }
 
 func TestMakeToken(t *testing.T) {
-	pk, crt := getKeyAndCertPath()
-	// overwrite the config values for testing.
-	privateKey = pk
-	ra := []*token.ResourceActions{{
-		Type:    "repository",
-		Name:    "10.117.4.142/notary-test/hello-world-2",
-		Actions: []string{"pull", "push"},
-	}}
-	svc := "harbor-registry"
-	u := "tester"
-	tokenJSON, err := MakeToken(orm.Context(), u, svc, ra)
-	if err != nil {
-		t.Errorf("Error while making token: %v", err)
+	rsaKey, rsaCrt := getKeyAndCertPath()
+	p384Key, p384Crt := p384KeyAndCert(t)
+	defer func(k string) { privateKey = k }(privateKey)
+	for _, c := range []struct {
+		name, key, crt, alg string
+	}{
+		{"RSA", rsaKey, rsaCrt, "RS256"},
+		{"P-384", p384Key, p384Crt, "ES384"},
+	} {
+		t.Run(c.name, func(t *testing.T) {
+			// overwrite the config values for testing.
+			privateKey = c.key
+			ra := []*token.ResourceActions{{
+				Type:    "repository",
+				Name:    "10.117.4.142/notary-test/hello-world-2",
+				Actions: []string{"pull", "push"},
+			}}
+			svc := "harbor-registry"
+			u := "tester"
+			tokenJSON, err := MakeToken(orm.Context(), u, svc, ra)
+			require.NoError(t, err)
+
+			// Verify it as the registry does: kid lookup in keys built from the root cert bundle.
+			cert := getCert(t, c.crt)
+			pub, err := libtrust.FromCryptoPublicKey(cert.PublicKey)
+			require.NoError(t, err)
+			roots := x509.NewCertPool()
+			roots.AddCert(cert)
+			tok, err := token.NewToken(tokenJSON.Token)
+			require.NoError(t, err)
+			assert.Equal(t, c.alg, tok.Header.SigningAlg)
+			require.NoError(t, tok.Verify(token.VerifyOptions{
+				TrustedIssuers:    []string{v2.Issuer},
+				AcceptedAudiences: []string{svc},
+				Roots:             roots,
+				TrustedKeys:       map[string]libtrust.PublicKey{pub.KeyID(): pub},
+			}))
+			assert.Equal(t, *(tok.Claims.Access[0]), *(ra[0]), "Access mismatch")
+			assert.Equal(t, svc, tok.Claims.Audience, "Audience mismatch")
+		})
 	}
-	tokenString := tokenJSON.Token
-	pubKey, err := getPublicKey(crt)
-	if err != nil {
-		t.Errorf("Error while getting public key from cert: %s", crt)
-	}
-	tok, err := jwt.ParseWithClaims(tokenString, &harborClaims{}, func(t *jwt.Token) (any, error) {
-		if _, ok := t.Method.(*jwt.SigningMethodRSA); !ok {
-			return nil, fmt.Errorf("unexpected signing method: %v", t.Header["alg"])
-		}
-		return pubKey, nil
-	})
-	t.Logf("Token validity: %v", tok.Valid)
-	if err != nil {
-		t.Errorf("Error while parsing the token: %v", err)
-	}
-	claims := tok.Claims.(*harborClaims)
-	assert.Equal(t, *(claims.Access[0]), *(ra[0]), "Access mismatch")
-	assert.Equal(t, claims.Audience, jwt.ClaimStrings([]string{svc}), "Audience mismatch")
 }
 
 type parserTestRec struct {
