@@ -19,11 +19,13 @@ import (
 	"errors"
 	"fmt"
 	"regexp"
+	"slices"
 	"strings"
 
 	"github.com/aws/aws-sdk-go-v2/aws"
 	awsecrapi "github.com/aws/aws-sdk-go-v2/service/ecr"
 	"github.com/aws/aws-sdk-go-v2/service/ecr/types"
+	"github.com/aws/smithy-go"
 
 	"github.com/goharbor/harbor/src/lib/log"
 	adp "github.com/goharbor/harbor/src/pkg/reg/adapter"
@@ -191,8 +193,11 @@ func (a *adapter) HealthCheck() (string, error) {
 	return model.Healthy, nil
 }
 
-// PrepareForPush nothing need to do.
 func (a *adapter) PrepareForPush(resources []*model.Resource) error {
+	var (
+		templatesLoaded bool
+		templates       []types.RepositoryCreationTemplate
+	)
 	for _, resource := range resources {
 		if resource == nil {
 			return errors.New("the resource cannot be nil")
@@ -207,20 +212,105 @@ func (a *adapter) PrepareForPush(resources []*model.Resource) error {
 			return errors.New("the name of the namespace cannot be nil")
 		}
 
-		exist, err := a.checkRepository(resource.Metadata.Repository.Name)
+		name := resource.Metadata.Repository.Name
+		exist, err := a.checkRepository(name)
 		if err != nil {
 			return err
 		}
 		if exist {
-			log.Infof("Namespace %s already exist in AWS ECR, skip it.", resource.Metadata.Repository.Name)
+			log.Infof("Namespace %s already exist in AWS ECR, skip it.", name)
 			continue
 		}
-		err = a.createRepository(resource.Metadata.Repository.Name)
+		if !templatesLoaded {
+			templatesLoaded = true
+			fetched, tplErr := a.listCreationTemplates(context.TODO())
+			if tplErr != nil {
+				if !isCreationTemplateFallbackError(tplErr) {
+					return tplErr
+				}
+				log.Warningf("Unable to list AWS ECR repository creation templates, falling back to CreateRepository: %v", tplErr)
+			} else {
+				templates = fetched
+			}
+		}
+		if prefix, ok := matchCreateOnPushTemplate(name, templates); ok {
+			log.Infof("Namespace %s matches AWS ECR CREATE_ON_PUSH template %q; skipping CreateRepository.", name, prefix)
+			continue
+		}
+		err = a.createRepository(name)
 		if err != nil {
 			return err
 		}
 	}
 	return nil
+}
+
+func (a *adapter) listCreationTemplates(ctx context.Context) ([]types.RepositoryCreationTemplate, error) {
+	var (
+		templates []types.RepositoryCreationTemplate
+		nextToken *string
+	)
+	for {
+		out, err := a.cacheSvc.DescribeRepositoryCreationTemplates(ctx, &awsecrapi.DescribeRepositoryCreationTemplatesInput{
+			NextToken: nextToken,
+		})
+		if err != nil {
+			return nil, err
+		}
+		templates = append(templates, out.RepositoryCreationTemplates...)
+		if out.NextToken == nil || *out.NextToken == "" {
+			return templates, nil
+		}
+		nextToken = out.NextToken
+	}
+}
+
+func matchCreateOnPushTemplate(repository string, templates []types.RepositoryCreationTemplate) (string, bool) {
+	var (
+		bestPrefix string
+		hasRoot    bool
+	)
+	for _, tpl := range templates {
+		if tpl.Prefix == nil || *tpl.Prefix == "" {
+			continue
+		}
+		if !slices.Contains(tpl.AppliedFor, types.RCTAppliedForCreateOnPush) {
+			continue
+		}
+		prefix := *tpl.Prefix
+		if prefix == "ROOT" {
+			hasRoot = true
+			continue
+		}
+		normalized := strings.TrimSuffix(prefix, "/")
+		if normalized == "" {
+			continue
+		}
+		// ECR appends an implicit "/" to non-ROOT template prefixes.
+		if strings.HasPrefix(repository, normalized+"/") && len(normalized) > len(bestPrefix) {
+			bestPrefix = normalized
+		}
+	}
+	if bestPrefix != "" {
+		return bestPrefix, true
+	}
+	if hasRoot {
+		return "ROOT", true
+	}
+	return "", false
+}
+
+func isCreationTemplateFallbackError(err error) bool {
+	var apiErr smithy.APIError
+	if !errors.As(err, &apiErr) {
+		return false
+	}
+	switch apiErr.ErrorCode() {
+	case "AccessDeniedException", "AccessDenied", "UnauthorizedOperation", "UnknownOperationException", "InvalidAction":
+		return true
+	default:
+		return false
+	}
 }
 
 func (a *adapter) checkRepository(repository string) (exists bool, err error) {

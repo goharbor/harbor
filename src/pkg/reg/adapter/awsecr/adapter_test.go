@@ -1,12 +1,15 @@
 package awsecr
 
 import (
+	"encoding/json"
 	"errors"
 	"fmt"
 	"io"
 	"net/http"
 	"net/http/httptest"
 	"regexp"
+	"strings"
+	"sync"
 	"testing"
 	"time"
 
@@ -355,6 +358,225 @@ func TestAdapter_PrepareForPush(t *testing.T) {
 
 	err := a.PrepareForPush(resources)
 	assert.Nil(t, err)
+}
+
+func TestAdapter_PrepareForPush_CreationTemplates(t *testing.T) {
+	type templateJSON struct {
+		Prefix     string   `json:"prefix"`
+		AppliedFor []string `json:"appliedFor"`
+	}
+
+	makeResources := func(names ...string) []*model.Resource {
+		out := make([]*model.Resource, 0, len(names))
+		for _, name := range names {
+			out = append(out, &model.Resource{
+				Type: model.ResourceTypeImage,
+				Metadata: &model.ResourceMetadata{
+					Repository: &model.Repository{Name: name},
+				},
+			})
+		}
+		return out
+	}
+
+	cases := []struct {
+		name               string
+		repos              []string
+		existingRepos      map[string]bool
+		templatePages      [][]templateJSON
+		describeTplErrCode string
+		describeTplStatus  int
+		expectErr          bool
+		expectedCreated    []string
+		expectedTplCalls   int
+	}{
+		{
+			name:  "skips create when CREATE_ON_PUSH prefix matches",
+			repos: []string{"prod/app"},
+			templatePages: [][]templateJSON{
+				{{Prefix: "prod", AppliedFor: []string{"CREATE_ON_PUSH"}}},
+			},
+			expectedTplCalls: 1,
+		},
+		{
+			name:  "enforces assumed slash boundary on prefix",
+			repos: []string{"prod", "prod-app", "production/app", "prod/ok"},
+			templatePages: [][]templateJSON{
+				{{Prefix: "prod", AppliedFor: []string{"CREATE_ON_PUSH"}}},
+			},
+			expectedCreated:  []string{"prod", "prod-app", "production/app"},
+			expectedTplCalls: 1,
+		},
+		{
+			name:  "handles trailing slash in returned prefix",
+			repos: []string{"prod/app"},
+			templatePages: [][]templateJSON{
+				{{Prefix: "prod/", AppliedFor: []string{"CREATE_ON_PUSH"}}},
+			},
+			expectedTplCalls: 1,
+		},
+		{
+			name:  "uses ROOT template as fallback",
+			repos: []string{"busybox", "other/app"},
+			templatePages: [][]templateJSON{
+				{{Prefix: "ROOT", AppliedFor: []string{"CREATE_ON_PUSH"}}},
+			},
+			expectedTplCalls: 1,
+		},
+		{
+			name:  "ignores templates without CREATE_ON_PUSH",
+			repos: []string{"prod/app"},
+			templatePages: [][]templateJSON{
+				{
+					{Prefix: "prod", AppliedFor: []string{"PULL_THROUGH_CACHE", "REPLICATION"}},
+					{Prefix: "ROOT", AppliedFor: []string{"PULL_THROUGH_CACHE"}},
+				},
+			},
+			expectedCreated:  []string{"prod/app"},
+			expectedTplCalls: 1,
+		},
+		{
+			name:  "paginates DescribeRepositoryCreationTemplates and caches per call",
+			repos: []string{"team-b/app1", "team-b/app2", "unmatched/app"},
+			templatePages: [][]templateJSON{
+				{{Prefix: "team-a", AppliedFor: []string{"CREATE_ON_PUSH"}}},
+				{{Prefix: "team-b", AppliedFor: []string{"CREATE_ON_PUSH"}}},
+			},
+			expectedCreated:  []string{"unmatched/app"},
+			expectedTplCalls: 2,
+		},
+		{
+			name:          "skips template lookup when all repos already exist",
+			repos:         []string{"existing/app"},
+			existingRepos: map[string]bool{"existing/app": true},
+			templatePages: [][]templateJSON{
+				{{Prefix: "ROOT", AppliedFor: []string{"CREATE_ON_PUSH"}}},
+			},
+			expectedTplCalls: 0,
+		},
+		{
+			name:               "falls back to CreateRepository on AccessDeniedException",
+			repos:              []string{"prod/app"},
+			describeTplErrCode: "AccessDeniedException",
+			describeTplStatus:  http.StatusBadRequest,
+			expectedCreated:    []string{"prod/app"},
+			expectedTplCalls:   1,
+		},
+		{
+			name:               "returns non-permission error from DescribeRepositoryCreationTemplates",
+			repos:              []string{"prod/app"},
+			describeTplErrCode: "InvalidParameterException",
+			describeTplStatus:  http.StatusBadRequest,
+			expectErr:          true,
+			expectedTplCalls:   1,
+		},
+	}
+
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			var (
+				mu       sync.Mutex
+				created  []string
+				tplCalls int
+			)
+
+			server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+				target := r.Header.Get("X-Amz-Target")
+				op := target[strings.LastIndex(target, ".")+1:]
+				w.Header().Set("Content-Type", "application/x-amz-json-1.1")
+
+				body, _ := io.ReadAll(r.Body)
+				switch op {
+				case "DescribeRepositories":
+					var req struct {
+						RepositoryNames []string `json:"repositoryNames"`
+					}
+					_ = json.Unmarshal(body, &req)
+					name := req.RepositoryNames[0]
+					if tc.existingRepos[name] {
+						w.WriteHeader(http.StatusOK)
+						_ = json.NewEncoder(w).Encode(map[string]any{
+							"repositories": []map[string]string{{"repositoryName": name}},
+						})
+						return
+					}
+					w.WriteHeader(http.StatusBadRequest)
+					_ = json.NewEncoder(w).Encode(map[string]string{
+						"__type":  "RepositoryNotFoundException",
+						"message": "not found",
+					})
+				case "DescribeRepositoryCreationTemplates":
+					mu.Lock()
+					tplCalls++
+					mu.Unlock()
+					if tc.describeTplErrCode != "" {
+						status := tc.describeTplStatus
+						if status == 0 {
+							status = http.StatusBadRequest
+						}
+						w.WriteHeader(status)
+						_ = json.NewEncoder(w).Encode(map[string]string{
+							"__type":  tc.describeTplErrCode,
+							"message": "simulated error",
+						})
+						return
+					}
+					var req struct {
+						NextToken string `json:"nextToken"`
+					}
+					_ = json.Unmarshal(body, &req)
+					pageIdx := 0
+					if req.NextToken == "page-2" {
+						pageIdx = 1
+					}
+					resp := map[string]any{
+						"repositoryCreationTemplates": tc.templatePages[pageIdx],
+					}
+					if pageIdx+1 < len(tc.templatePages) {
+						resp["nextToken"] = "page-2"
+					}
+					w.WriteHeader(http.StatusOK)
+					_ = json.NewEncoder(w).Encode(resp)
+				case "CreateRepository":
+					var req struct {
+						RepositoryName string `json:"repositoryName"`
+					}
+					_ = json.Unmarshal(body, &req)
+					mu.Lock()
+					created = append(created, req.RepositoryName)
+					mu.Unlock()
+					w.WriteHeader(http.StatusOK)
+					_ = json.NewEncoder(w).Encode(map[string]any{
+						"repository": map[string]string{"repositoryName": req.RepositoryName},
+					})
+				default:
+					t.Errorf("unexpected ECR operation: %s", target)
+					w.WriteHeader(http.StatusBadRequest)
+				}
+			}))
+			defer server.Close()
+
+			svc, err := getAwsSvc("test-region", "xxx", "ppp", true, "", &server.URL)
+			require.NoError(t, err)
+			a := &adapter{
+				registry: &model.Registry{Type: model.RegistryTypeAwsEcr, URL: server.URL},
+				Adapter:  native.NewAdapter(&model.Registry{Type: model.RegistryTypeAwsEcr, URL: server.URL}),
+				cacheSvc: svc,
+			}
+
+			err = a.PrepareForPush(makeResources(tc.repos...))
+			if tc.expectErr {
+				require.Error(t, err)
+			} else {
+				require.NoError(t, err)
+			}
+
+			mu.Lock()
+			defer mu.Unlock()
+			assert.Equal(t, tc.expectedCreated, created)
+			assert.Equal(t, tc.expectedTplCalls, tplCalls)
+		})
+	}
 }
 
 func TestAdapter_FetchImages(t *testing.T) {
