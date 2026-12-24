@@ -31,6 +31,7 @@ var (
 		errors.BadRequestCode:                  http.StatusBadRequest,
 		errors.DIGESTINVALID:                   http.StatusBadRequest,
 		errors.MANIFESTINVALID:                 http.StatusBadRequest,
+		errors.NAMEUNKNOWN:                     http.StatusNotFound,
 		errors.UNSUPPORTED:                     http.StatusBadRequest,
 		errors.UnAuthorizedCode:                http.StatusUnauthorized,
 		errors.ForbiddenCode:                   http.StatusForbidden,
