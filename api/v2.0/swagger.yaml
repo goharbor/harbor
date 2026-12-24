@@ -5000,6 +5000,268 @@ paths:
           $ref: '#/responses/403'
         '500':
           $ref: '#/responses/500'
+  /system/scanPolicies:
+    get:
+      summary: List scan policies
+      description: List the system-level scan policies, which scan the artifacts that match their filters.
+      tags:
+        - scanPolicy
+      operationId: listScanPolicies
+      parameters:
+        - $ref: '#/parameters/requestId'
+        - $ref: '#/parameters/query'
+        - $ref: '#/parameters/sort'
+        - $ref: '#/parameters/page'
+        - $ref: '#/parameters/pageSize'
+      responses:
+        '200':
+          description: The scan policies.
+          headers:
+            X-Total-Count:
+              description: The total count of scan policies
+              type: integer
+            Link:
+              description: Link refers to the previous page and next page
+              type: string
+          schema:
+            type: array
+            items:
+              $ref: '#/definitions/ScanPolicy'
+        '400':
+          $ref: '#/responses/400'
+        '401':
+          $ref: '#/responses/401'
+        '403':
+          $ref: '#/responses/403'
+        '500':
+          $ref: '#/responses/500'
+    post:
+      summary: Create a scan policy
+      description: Create a system-level scan policy. A scheduled policy that is enabled requires a default scanner.
+      tags:
+        - scanPolicy
+      operationId: createScanPolicy
+      parameters:
+        - $ref: '#/parameters/requestId'
+        - name: policy
+          in: body
+          required: true
+          description: The scan policy to create.
+          schema:
+            $ref: '#/definitions/ScanPolicy'
+      responses:
+        '201':
+          $ref: '#/responses/201'
+        '400':
+          $ref: '#/responses/400'
+        '401':
+          $ref: '#/responses/401'
+        '403':
+          $ref: '#/responses/403'
+        '409':
+          $ref: '#/responses/409'
+        '412':
+          $ref: '#/responses/412'
+        '500':
+          $ref: '#/responses/500'
+  /system/scanPolicies/{scan_policy_id}:
+    get:
+      summary: Get a scan policy
+      description: Get the scan policy with the ID.
+      tags:
+        - scanPolicy
+      operationId: getScanPolicy
+      parameters:
+        - $ref: '#/parameters/requestId'
+        - $ref: '#/parameters/scanPolicyId'
+      responses:
+        '200':
+          description: The scan policy.
+          schema:
+            $ref: '#/definitions/ScanPolicy'
+        '401':
+          $ref: '#/responses/401'
+        '403':
+          $ref: '#/responses/403'
+        '404':
+          $ref: '#/responses/404'
+        '500':
+          $ref: '#/responses/500'
+    put:
+      summary: Update a scan policy
+      description: Update the scan policy with the ID. Changing the trigger or enabling the policy reschedules it. An update that turns the schedule on, by enabling a scheduled policy or by giving an enabled policy a scheduled trigger, requires a default scanner.
+      tags:
+        - scanPolicy
+      operationId: updateScanPolicy
+      parameters:
+        - $ref: '#/parameters/requestId'
+        - $ref: '#/parameters/scanPolicyId'
+        - name: policy
+          in: body
+          required: true
+          description: The scan policy.
+          schema:
+            $ref: '#/definitions/ScanPolicy'
+      responses:
+        '200':
+          $ref: '#/responses/200'
+        '400':
+          $ref: '#/responses/400'
+        '401':
+          $ref: '#/responses/401'
+        '403':
+          $ref: '#/responses/403'
+        '404':
+          $ref: '#/responses/404'
+        '409':
+          $ref: '#/responses/409'
+        '412':
+          $ref: '#/responses/412'
+        '500':
+          $ref: '#/responses/500'
+    delete:
+      summary: Delete a scan policy
+      description: Delete the scan policy with the ID. A policy that is running can only be deleted with force, which stops the run first.
+      tags:
+        - scanPolicy
+      operationId: deleteScanPolicy
+      parameters:
+        - $ref: '#/parameters/requestId'
+        - $ref: '#/parameters/scanPolicyId'
+        - name: force
+          in: query
+          type: boolean
+          required: false
+          default: false
+          description: Stop the running execution of the policy, if any, before deleting it.
+      responses:
+        '200':
+          $ref: '#/responses/200'
+        '401':
+          $ref: '#/responses/401'
+        '403':
+          $ref: '#/responses/403'
+        '404':
+          $ref: '#/responses/404'
+        '409':
+          $ref: '#/responses/409'
+        '500':
+          $ref: '#/responses/500'
+  /system/scanPolicies/{scan_policy_id}/executions:
+    post:
+      summary: Run a scan policy
+      description: Run the scan policy with the ID now. It requires a default scanner, fails with 412 when the policy is disabled, and fails with 409 while the policy is running.
+      tags:
+        - scanPolicy
+      operationId: executeScanPolicy
+      parameters:
+        - $ref: '#/parameters/requestId'
+        - $ref: '#/parameters/scanPolicyId'
+      responses:
+        '201':
+          $ref: '#/responses/201'
+        '401':
+          $ref: '#/responses/401'
+        '403':
+          $ref: '#/responses/403'
+        '404':
+          $ref: '#/responses/404'
+        '409':
+          $ref: '#/responses/409'
+        '412':
+          $ref: '#/responses/412'
+        '500':
+          $ref: '#/responses/500'
+    get:
+      summary: List the executions of a scan policy
+      description: List the executions of the scan policy with the ID.
+      tags:
+        - scanPolicy
+      operationId: listScanPolicyExecutions
+      parameters:
+        - $ref: '#/parameters/requestId'
+        - $ref: '#/parameters/scanPolicyId'
+        - $ref: '#/parameters/query'
+        - $ref: '#/parameters/sort'
+        - $ref: '#/parameters/page'
+        - $ref: '#/parameters/pageSize'
+      responses:
+        '200':
+          description: The executions of the scan policy.
+          headers:
+            X-Total-Count:
+              description: The total count of executions
+              type: integer
+            Link:
+              description: Link refers to the previous page and next page
+              type: string
+          schema:
+            type: array
+            items:
+              $ref: '#/definitions/Execution'
+        '400':
+          $ref: '#/responses/400'
+        '401':
+          $ref: '#/responses/401'
+        '403':
+          $ref: '#/responses/403'
+        '404':
+          $ref: '#/responses/404'
+        '500':
+          $ref: '#/responses/500'
+  /system/scanPolicies/{scan_policy_id}/executions/{execution_id}:
+    get:
+      summary: Get an execution of a scan policy
+      description: Get the execution with the ID of the scan policy with the ID.
+      tags:
+        - scanPolicy
+      operationId: getScanPolicyExecution
+      parameters:
+        - $ref: '#/parameters/requestId'
+        - $ref: '#/parameters/scanPolicyId'
+        - $ref: '#/parameters/executionId'
+      responses:
+        '200':
+          description: The execution.
+          schema:
+            $ref: '#/definitions/Execution'
+        '401':
+          $ref: '#/responses/401'
+        '403':
+          $ref: '#/responses/403'
+        '404':
+          $ref: '#/responses/404'
+        '500':
+          $ref: '#/responses/500'
+    patch:
+      summary: Stop an execution of a scan policy
+      description: Stop the execution with the ID of the scan policy with the ID. The only supported status is Stopped.
+      tags:
+        - scanPolicy
+      operationId: stopScanPolicyExecution
+      parameters:
+        - $ref: '#/parameters/requestId'
+        - $ref: '#/parameters/scanPolicyId'
+        - $ref: '#/parameters/executionId'
+        - name: execution
+          in: body
+          required: true
+          description: The execution, with the status Stopped.
+          schema:
+            $ref: '#/definitions/Execution'
+      responses:
+        '200':
+          $ref: '#/responses/200'
+        '400':
+          $ref: '#/responses/400'
+        '401':
+          $ref: '#/responses/401'
+        '403':
+          $ref: '#/responses/403'
+        '404':
+          $ref: '#/responses/404'
+        '500':
+          $ref: '#/responses/500'
   /jobservice/pools:
     get:
       operationId: getWorkerPools
@@ -6680,6 +6942,13 @@ parameters:
     description: Preheat Policy Name
     required: true
     type: string
+  scanPolicyId:
+    name: scan_policy_id
+    in: path
+    description: Scan policy ID
+    required: true
+    type: integer
+    format: int64
   executionId:
     name: execution_id
     in: path
@@ -7533,6 +7802,84 @@ definitions:
       end_time:
         type: string
         description: The end time of execution
+  ScanPolicy:
+    type: object
+    description: A system-level policy that scans the artifacts matching its filters, manually or on a schedule.
+    properties:
+      id:
+        type: integer
+        format: int64
+        description: The ID of the policy
+        readOnly: true
+      name:
+        type: string
+        description: The unique name of the policy, at most 255 characters
+      description:
+        x-omitempty: false
+        type: string
+        description: The description of the policy
+      enabled:
+        type: boolean
+        description: Whether the policy is active. A disabled policy is not scheduled and cannot be run.
+        x-omitempty: false
+      filters:
+        $ref: '#/definitions/ScanPolicyFilters'
+      trigger:
+        $ref: '#/definitions/ScanPolicyTrigger'
+      creator:
+        type: string
+        description: The user who created the policy
+        readOnly: true
+      creation_time:
+        type: string
+        format: date-time
+        description: The creation time of the policy
+        readOnly: true
+      update_time:
+        type: string
+        format: date-time
+        description: The update time of the policy
+        readOnly: true
+  ScanPolicyFilters:
+    type: object
+    description: The filters that select the artifacts a scan policy scans. They are combined with AND, and an empty filter matches everything. Untagged artifacts never match a tag filter, and accessories are not scanned.
+    properties:
+      project_ids:
+        type: array
+        description: Scan the artifacts in any of these projects. When some are deleted, the remaining ones are scanned; when all are deleted, the run fails and the policy is disabled.
+        items:
+          type: integer
+          format: int64
+      repository:
+        type: string
+        description: A doublestar pattern of at most 255 characters, matched against the repository name without the project, for example team-a/**
+      tag:
+        type: string
+        description: A doublestar pattern of at most 255 characters; an artifact matches when any of its tags matches
+      label_ids:
+        type: array
+        description: Scan the artifacts that have all these labels. When any of them is deleted, the run fails and the policy is disabled.
+        items:
+          type: integer
+          format: int64
+      pushed_within_days:
+        type: integer
+        description: Scan the artifacts pushed within this number of days, 0 for no limit
+        x-omitempty: false
+      pulled_within_days:
+        type: integer
+        description: Scan the artifacts pulled within this number of days, 0 for no limit. It relies on the pull time, which is not updated when pull time updates are disabled.
+        x-omitempty: false
+  ScanPolicyTrigger:
+    type: object
+    description: When a scan policy runs.
+    properties:
+      type:
+        type: string
+        description: manual, or scheduled to run on the cron
+      cron:
+        type: string
+        description: The cron of a scheduled policy, with seconds, for example 0 0 2 * * *
   Task:
     type: object
     properties:
