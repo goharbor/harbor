@@ -59,6 +59,8 @@ type Controller interface {
 	UseLocalBlob(ctx context.Context, art lib.ArtifactInfo) bool
 	// UseLocalManifest check manifest should use local copy
 	UseLocalManifest(ctx context.Context, art lib.ArtifactInfo, remote RemoteInterface, p *proModels.Project) (bool, *ManifestList, error)
+	// LocalManifestExist checks if the manifest exists in local, it does not check the remote server
+	LocalManifestExist(ctx context.Context, art lib.ArtifactInfo) bool
 	// ProxyBlob proxy the blob request to the remote server, p is the proxy project
 	// art is the ArtifactInfo which includes the digest of the blob
 	ProxyBlob(ctx context.Context, p *proModels.Project, art lib.ArtifactInfo) (int64, io.ReadCloser, error)
@@ -221,6 +223,15 @@ func (c *controller) UseLocalManifest(ctx context.Context, art lib.ArtifactInfo,
 	}
 	log.Debugf("Get the manifest list with key=cache:%v", manifestListKey(art.Repository, art))
 	return true, &ManifestList{content, string(desc.Digest), contentType}, nil
+}
+
+func (c *controller) LocalManifestExist(ctx context.Context, art lib.ArtifactInfo) bool {
+	a, err := c.local.GetManifest(ctx, art)
+	if err != nil {
+		log.Errorf("failed to get the manifest %v:%v in local, error: %v", art.Repository, getReference(art), err)
+		return false
+	}
+	return a != nil
 }
 
 func manifestListKey(repo string, art lib.ArtifactInfo) string {

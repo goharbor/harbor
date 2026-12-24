@@ -152,6 +152,19 @@ func (p *proxyControllerTestSuite) TestUseLocalManifest_429ToLocal() {
 	p.Assert().True(result)
 }
 
+func (p *proxyControllerTestSuite) TestLocalManifestExist() {
+	ctx := context.Background()
+	repo := "library/hello-world"
+	p.local.On("GetManifest", mock.Anything, lib.ArtifactInfo{Repository: repo, Tag: "cached"}).Return(&artifact.Artifact{}, nil)
+	p.local.On("GetManifest", mock.Anything, lib.ArtifactInfo{Repository: repo, Tag: "missing"}).Return(nil, nil)
+	p.local.On("GetManifest", mock.Anything, lib.ArtifactInfo{Repository: repo, Tag: "failed"}).Return(nil, errors.New("database error"))
+
+	p.True(p.ctr.LocalManifestExist(ctx, lib.ArtifactInfo{Repository: repo, Tag: "cached"}))
+	p.False(p.ctr.LocalManifestExist(ctx, lib.ArtifactInfo{Repository: repo, Tag: "missing"}))
+	p.False(p.ctr.LocalManifestExist(ctx, lib.ArtifactInfo{Repository: repo, Tag: "failed"}))
+	p.remote.AssertNotCalled(p.T(), "ManifestExist", mock.Anything, mock.Anything)
+}
+
 func (p *proxyControllerTestSuite) TestUseLocalManifestWithTag_True() {
 	ctx := context.Background()
 	art := lib.ArtifactInfo{Repository: "library/hello-world", Tag: "latest"}
