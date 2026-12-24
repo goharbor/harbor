@@ -41,7 +41,8 @@
                 </div>
                 <a
                     href="javascript:void(0)"
-                    (click)="goIntoArtifactSummaryPage(a)"
+                    [routerLink]="getArtifactSummaryLink(a)"
+                    [queryParams]="getArtifactSummaryQueryParams(a)"
                     class="margin-left-5"
                     >{{ a?.digest?.slice(0, 15) }}</a
                 >
