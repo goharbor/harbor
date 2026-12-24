@@ -116,6 +116,31 @@ func TestParseOrList(t *testing.T) {
 	assert.Equal(t, int64(1), v.Values[0].(int64))
 	assert.Equal(t, int64(2), v.Values[1].(int64))
 	assert.Equal(t, int64(3), v.Values[2].(int64))
+
+	// valid value, contains quoted strings with spaces
+	value = `{"user test" 'it's another value'}`
+	v, err = parseOrList(value)
+	require.Nil(t, err)
+	require.Len(t, v.Values, 2)
+	assert.Equal(t, "user test", v.Values[0].(string))
+	assert.Equal(t, "it's another value", v.Values[1].(string))
+
+	// apostrophes in unquoted strings do not start quoted values
+	value = `{it's other}`
+	v, err = parseOrList(value)
+	require.NoError(t, err)
+	require.Len(t, v.Values, 2)
+	assert.Equal(t, "it's", v.Values[0].(string))
+	assert.Equal(t, "other", v.Values[1].(string))
+}
+
+func TestParseOrListUnclosedQuote(t *testing.T) {
+	// an unclosed quote does not keep spaces inside the value
+	v, err := parseOrList(`{"a b}`)
+	require.NoError(t, err)
+	require.Len(t, v.Values, 2)
+	assert.Equal(t, "a", v.Values[0].(string))
+	assert.Equal(t, "b", v.Values[1].(string))
 }
 
 func TestParseAndList(t *testing.T) {
@@ -145,6 +170,15 @@ func TestParseAndList(t *testing.T) {
 	assert.Equal(t, int64(1), v.Values[0].(int64))
 	assert.Equal(t, int64(2), v.Values[1].(int64))
 	assert.Equal(t, int64(3), v.Values[2].(int64))
+
+	// valid value, contains quoted strings with spaces
+	value = `(id1 "two words" id3)`
+	v, err = parseAndList(value)
+	require.Nil(t, err)
+	require.Len(t, v.Values, 3)
+	assert.Equal(t, "id1", v.Values[0].(string))
+	assert.Equal(t, "two words", v.Values[1].(string))
+	assert.Equal(t, "id3", v.Values[2].(string))
 }
 
 func TestParseValue(t *testing.T) {
