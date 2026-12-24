@@ -15,7 +15,6 @@
 package githubcr
 
 import (
-	"errors"
 	"fmt"
 	"net/http"
 
@@ -56,6 +55,9 @@ func (f *factory) AdapterPattern() *model.AdapterPattern {
 	return getAdapterPattern()
 }
 
+// ghcrURL is the URL of the GitHub container registry.
+const ghcrURL = "https://ghcr.io"
+
 func getAdapterPattern() *model.AdapterPattern {
 	return &model.AdapterPattern{
 		EndpointPattern: &model.EndpointPattern{
@@ -63,7 +65,7 @@ func getAdapterPattern() *model.AdapterPattern {
 			Endpoints: []*model.Endpoint{
 				{
 					Key:   "ghcr.io",
-					Value: "https://ghcr.io",
+					Value: ghcrURL,
 				},
 			},
 		},
@@ -80,16 +82,23 @@ type adapter struct {
 	client *common_http.Client
 	*native.Adapter
 	registry *model.Registry
+	// apiURL is the GitHub REST API URL. The adapter uses it to list the
+	// packages of an owner for wildcard repository name filters. It is empty
+	// when the registry is not ghcr.io, because the GitHub API only knows the
+	// packages on ghcr.io. Then the adapter does not send the credential of a
+	// different registry to the GitHub API.
+	apiURL string
 }
 
 var _ adp.Adapter = &adapter{}
 
 func newAdapter(registry *model.Registry) *adapter {
-	var authorizer modifier.Modifier
+	// the client calls each modifier, so add the authorizer only if it is set
+	var modifiers []modifier.Modifier
 	if registry.Credential != nil {
-		authorizer = basic.NewAuthorizer(
+		modifiers = append(modifiers, basic.NewAuthorizer(
 			registry.Credential.AccessKey,
-			registry.Credential.AccessSecret)
+			registry.Credential.AccessSecret))
 	}
 
 	var transport = common_http.GetHTTPTransport(
@@ -97,15 +106,22 @@ func newAdapter(registry *model.Registry) *adapter {
 		common_http.WithCACert(registry.CACertificate),
 	)
 
+	// only the packages on ghcr.io are on the GitHub API
+	apiURL := ""
+	if utils.EqualURL(registry.URL, ghcrURL) {
+		apiURL = githubAPIURL
+	}
+
 	return &adapter{
 		Adapter:  native.NewAdapter(registry),
 		registry: registry,
+		apiURL:   apiURL,
 		client: common_http.NewClient(
 			&http.Client{
 				Transport: transport,
 				Timeout:   config.RegistryHTTPClientTimeout(),
 			},
-			authorizer,
+			modifiers...,
 		),
 	}
 }
@@ -145,12 +161,15 @@ func (a *adapter) FetchArtifacts(filters []*model.Filter) (resources []*model.Re
 	}
 	var repositories []string
 	// if the pattern of repository name filter is a specific repository name, just returns
-	// the parsed repositories and will check the existence later when filtering the tags
+	// the parsed repositories and will check the existence later when filtering the tags.
+	// Otherwise, list the packages of the owner with the GitHub Packages API and filter them
 	if paths, ok := util.IsSpecificPath(pattern); ok {
 		repositories = paths
 	} else {
-		err = errors.New("only support specific repository name")
-		return
+		repositories, err = a.listRepositories(pattern)
+		if err != nil {
+			return nil, err
+		}
 	}
 
 	if len(repositories) == 0 {
