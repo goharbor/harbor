@@ -45,9 +45,13 @@ func New(parameters []*alg.Parameter) alg.Processor {
 	if len(parameters) > 0 {
 		for _, param := range parameters {
 			if param.Evaluator != nil {
-				if len(param.Selectors) > 0 {
-					p.evaluators[&param.Evaluator] = param.Selectors
-				}
+				// Register the evaluator even when it has no selectors. An empty
+				// selector list means "match all" (see the evaluators field doc),
+				// and the per-rule goroutine already skips the selecting stage in
+				// that case. Dropping such evaluators here silently disables the
+				// rule, so its retain action never runs and the artifacts it should
+				// keep get deleted.
+				p.evaluators[&param.Evaluator] = param.Selectors
 
 				if param.Performer != nil {
 					p.performers[param.Evaluator.Action()] = param.Performer
@@ -92,12 +96,15 @@ func (p *processor) Process(ctx context.Context, artifacts []*selector.Candidate
 			done <- true
 		}()
 
-		for {
+		// Keep receiving until both channels are closed, so an error that is
+		// still buffered when the result channel closes is not lost.
+		rc, ec := resChan, errChan
+		for rc != nil || ec != nil {
 			select {
-			case result := <-resChan:
-				if result == nil {
-					// chan is closed
-					return
+			case result, ok := <-rc:
+				if !ok {
+					rc = nil
+					continue
 				}
 
 				if _, ok := processedCandidates[result.action]; !ok {
@@ -109,7 +116,11 @@ func (p *processor) Process(ctx context.Context, artifacts []*selector.Candidate
 					// remove duplicated ones
 					listByAction[rp.Hash()] = rp
 				}
-			case e := <-errChan:
+			case e, ok := <-ec:
+				if !ok {
+					ec = nil
+					continue
+				}
 				if err == nil {
 					err = errors.Wrap(e, "artifact processing error")
 				} else {
@@ -165,8 +176,9 @@ func (p *processor) Process(ctx context.Context, artifacts []*selector.Candidate
 
 	// waiting for all the rules are evaluated
 	wg.Wait()
-	// close result chan
+	// all senders are done, close the result and error chans
 	close(resChan)
+	close(errChan)
 	// check if the receiving loop exists
 	<-done
 
