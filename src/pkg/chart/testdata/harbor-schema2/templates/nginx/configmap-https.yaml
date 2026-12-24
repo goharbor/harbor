@@ -78,9 +78,10 @@ data:
         chunked_transfer_encoding on;
 
         # Add extra headers
-        add_header Strict-Transport-Security "max-age=31536000; includeSubdomains; preload";
-        add_header X-Frame-Options DENY;
-        add_header Content-Security-Policy "frame-ancestors 'none'";
+        add_header Strict-Transport-Security "max-age=31536000; includeSubdomains; preload" always;
+        add_header X-Content-Type-Options "nosniff" always;
+        add_header X-Frame-Options DENY always;
+        add_header Content-Security-Policy "default-src 'none'; img-src 'self' data:; script-src 'self' 'unsafe-inline'; style-src 'self' 'unsafe-inline'; connect-src 'self'; font-src data:; frame-ancestors 'none'" always;
 
         location / {
           proxy_pass {{ $scheme }}://portal/;
