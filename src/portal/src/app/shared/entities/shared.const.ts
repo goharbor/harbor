@@ -22,6 +22,7 @@ import locale_pt from '@angular/common/locales/pt-PT';
 import locale_tr from '@angular/common/locales/tr';
 import locale_de from '@angular/common/locales/de';
 import locale_ru from '@angular/common/locales/ru';
+import locale_sv from '@angular/common/locales/sv';
 import { ClrCommonStrings } from '@clr/angular';
 
 export const enum AlertType {
@@ -264,6 +265,7 @@ export const LANGUAGES = {
     'tr-tr': ['Türkçe', locale_tr],
     'de-de': ['Deutsch', locale_de],
     'ru-ru': ['Русский', locale_ru],
+    'sv-se': ['Svenska', locale_sv],
 } as const;
 export const supportedLangs = Object.keys(LANGUAGES) as SupportedLanguage[];
 /**
