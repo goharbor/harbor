@@ -164,7 +164,6 @@ func (suite *gcTestSuite) TestInit() {
 	}
 	params := map[string]any{
 		"delete_untagged": true,
-		"delete_tag":      true,
 		"redis_url_reg":   "redis url",
 		"time_window":     1,
 		"workers":         float64(3),
@@ -173,33 +172,27 @@ func (suite *gcTestSuite) TestInit() {
 	mock.OnAnything(gc.registryCtlClient, "Health").Return(nil)
 	suite.Nil(gc.init(ctx, params))
 	suite.True(gc.deleteUntagged)
-	suite.True(gc.deleteTag)
 	suite.Equal(3, gc.workers)
 
 	params = map[string]any{
 		"delete_untagged": "unsupported",
-		"delete_tag":      "unsupported",
 		"redis_url_reg":   "redis url",
 	}
 	suite.Nil(gc.init(ctx, params))
 	suite.True(gc.deleteUntagged)
-	suite.True(gc.deleteTag)
 
 	params = map[string]any{
 		"delete_untagged": false,
-		"delete_tag":      false,
 		"redis_url_reg":   "redis url",
 	}
 	suite.Nil(gc.init(ctx, params))
 	suite.False(gc.deleteUntagged)
-	suite.False(gc.deleteTag)
 
 	params = map[string]any{
 		"redis_url_reg": "redis url",
 	}
 	suite.Nil(gc.init(ctx, params))
 	suite.True(gc.deleteUntagged)
-	suite.True(gc.deleteTag)
 }
 
 func (suite *gcTestSuite) TestStop() {
@@ -222,7 +215,6 @@ func (suite *gcTestSuite) TestStop() {
 		registryCtlClient: suite.registryCtlClient,
 		artCtl:            suite.artifactCtl,
 		deleteUntagged:    true,
-		deleteTag:         true,
 	}
 
 	suite.Equal(errGcStop, gc.mark(ctx))
@@ -401,6 +393,46 @@ func (suite *gcTestSuite) TestSweep() {
 
 	mock.OnAnything(gc.registryCtlClient, "DeleteBlob").Return(nil)
 	suite.Nil(gc.sweep(ctx))
+}
+
+func (suite *gcTestSuite) TestSweepManifest() {
+	ctx := &mockjobservice.MockJobContext{}
+	logger := &mockjobservice.MockJobLogger{}
+	ctx.On("GetLogger").Return(logger)
+	ctx.On("OPCommand").Return(job.NilCommand, false)
+	mock.OnAnything(ctx, "Checkin").Return(nil)
+
+	mock.OnAnything(suite.blobMgr, "UpdateBlobStatus").Return(int64(1), nil)
+	mock.OnAnything(suite.blobMgr, "Delete").Return(nil)
+
+	mock.OnAnything(suite.blobMgr, "CleanupAssociationsForArtifact").Return(nil)
+	mock.OnAnything(suite.artrashMgr, "Delete").Return(nil)
+
+	digest := suite.DigestString()
+	client := &registryctl.Client{}
+	gc := &GarbageCollector{
+		artCtl:            suite.artifactCtl,
+		artrashMgr:        suite.artrashMgr,
+		blobMgr:           suite.blobMgr,
+		registryCtlClient: client,
+		trashedArts: map[string][]model.ArtifactTrash{
+			digest: {{RepositoryName: "library/hello-world", Digest: digest}},
+		},
+		deleteSet: []*pkg_blob.Blob{
+			{
+				ID:          1,
+				Digest:      digest,
+				ContentType: schema2.MediaTypeManifest,
+			},
+		},
+		workers: 1,
+	}
+
+	client.On("DeleteManifest", "library/hello-world", digest).Return(nil).Once()
+	client.On("DeleteBlob", digest).Return(nil).Once()
+	suite.Nil(gc.sweep(ctx))
+	client.AssertExpectations(suite.T())
+	ctx.AssertCalled(suite.T(), "Checkin", `{"freed_space":0,"purged_blobs":0,"purged_manifests":1}`)
 }
 
 func (suite *gcTestSuite) TestSweepBlobNotFound() {
