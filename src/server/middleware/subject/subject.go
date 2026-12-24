@@ -20,7 +20,6 @@ import (
 	"io"
 	"net/http"
 
-	"github.com/docker/distribution/manifest/schema2"
 	"github.com/opencontainers/go-digest"
 	ocispec "github.com/opencontainers/image-spec/specs-go/v1"
 
@@ -151,7 +150,7 @@ func Middleware() func(http.Handler) http.Handler {
 				Size:              art.Size,
 				Digest:            art.Digest,
 			}
-			accData.Type = accessoryType(mf)
+			accData.Type = accessoryType(art, mf)
 			if subjectArt != nil {
 				accData.SubArtifactID = subjectArt.ID
 			}
@@ -209,9 +208,8 @@ func Middleware() func(http.Handler) http.Handler {
 	})
 }
 
-func accessoryType(mf *ocispec.Manifest) string {
-	// An image configuration takes precedence over the optional artifactType.
-	if mf.Config.MediaType == ocispec.MediaTypeImageConfig || mf.Config.MediaType == schema2.MediaTypeImageConfig {
+func accessoryType(art *artifact.Artifact, mf *ocispec.Manifest) string {
+	if art.IsRunnable() {
 		if isNydusImage(mf) {
 			return model.TypeNydusAccelerator
 		}

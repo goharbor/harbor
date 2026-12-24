@@ -107,17 +107,33 @@ func (suite *CheckerTestSuite) TestIsScannable() {
 	}
 }
 
-func (suite *CheckerTestSuite) TestRunnableSignatureAccessoryIsScannable() {
-	for _, mediaType := range []string{ocispec.MediaTypeImageConfig, schema2.MediaTypeImageConfig} {
-		suite.Run(mediaType, func() {
+func (suite *CheckerTestSuite) TestAccessoryScannability() {
+	tests := []struct {
+		name          string
+		mediaType     string
+		accessoryType string
+		scannable     bool
+	}{
+		{"notation signature", "application/vnd.oci.empty.v1+json", accessoryModel.TypeNotationSignature, false},
+		{"OCI image claiming notation signature", ocispec.MediaTypeImageConfig, accessoryModel.TypeNotationSignature, true},
+		{"Docker image claiming notation signature", schema2.MediaTypeImageConfig, accessoryModel.TypeNotationSignature, true},
+		{"nydus image", ocispec.MediaTypeImageConfig, accessoryModel.TypeNydusAccelerator, true},
+		{"non-runnable nydus", "application/vnd.oci.empty.v1+json", accessoryModel.TypeNydusAccelerator, false},
+		{"image claiming signature", ocispec.MediaTypeImageConfig, accessoryModel.TypeCosignSignature, true},
+		{"image with subject", ocispec.MediaTypeImageConfig, accessoryModel.TypeSubject, true},
+		{"image claiming sbom", ocispec.MediaTypeImageConfig, accessoryModel.TypeHarborSBOM, true},
+		{"wasm claiming signature", "application/vnd.wasm.config.v1+json", accessoryModel.TypeCosignSignature, true},
+	}
+	for _, tc := range tests {
+		suite.Run(tc.name, func() {
 			c := suite.new()
-			art := &artifact.Artifact{Artifact: artmodel.Artifact{MediaType: mediaType, ManifestMediaType: ocispec.MediaTypeImageManifest}}
+			art := &artifact.Artifact{Artifact: artmodel.Artifact{MediaType: tc.mediaType, ManifestMediaType: ocispec.MediaTypeImageManifest}}
 			registration := &scanner.Registration{Metadata: &v1.ScannerAdapterMetadata{
 				Capabilities: []*v1.ScannerCapability{{ConsumesMimeTypes: []string{ocispec.MediaTypeImageManifest}}},
 			}}
 			mock.OnAnything(c.scannerCtl, "GetRegistrationByProject").Return(registration, nil).Once()
 			mock.OnAnything(c.accMgr, "List").Return([]accessoryModel.Accessory{
-				&accessorybase.Default{Data: accessoryModel.AccessoryData{Type: accessoryModel.TypeNotationSignature}},
+				&accessorybase.Default{Data: accessoryModel.AccessoryData{Type: tc.accessoryType}},
 			}, nil).Once()
 			mock.OnAnything(c.artifactCtl, "Walk").Return(nil).Once().Run(func(args mock.Arguments) {
 				walkFn := args.Get(2).(func(*artifact.Artifact) error)
@@ -125,38 +141,7 @@ func (suite *CheckerTestSuite) TestRunnableSignatureAccessoryIsScannable() {
 			})
 			scannable, err := c.IsScannable(context.Background(), art)
 			suite.Require().NoError(err)
-			suite.True(scannable)
-		})
-	}
-}
-
-func (suite *CheckerTestSuite) TestAccessoryClassification() {
-	tests := []struct {
-		name              string
-		mediaType         string
-		accessoryType     string
-		skip              bool
-		runnableSignature bool
-	}{
-		{"notation signature", "application/vnd.oci.empty.v1+json", accessoryModel.TypeNotationSignature, true, false},
-		{"nydus image", ocispec.MediaTypeImageConfig, accessoryModel.TypeNydusAccelerator, false, true},
-		{"non-runnable nydus", "application/vnd.oci.empty.v1+json", accessoryModel.TypeNydusAccelerator, true, false},
-		{"image claiming signature", ocispec.MediaTypeImageConfig, accessoryModel.TypeCosignSignature, false, true},
-		{"image with subject", ocispec.MediaTypeImageConfig, accessoryModel.TypeSubject, false, true},
-		{"image claiming sbom", ocispec.MediaTypeImageConfig, accessoryModel.TypeHarborSBOM, false, true},
-		{"wasm claiming signature", "application/vnd.wasm.config.v1+json", accessoryModel.TypeCosignSignature, false, true},
-	}
-	for _, tc := range tests {
-		suite.Run(tc.name, func() {
-			c := suite.new()
-			art := &artifact.Artifact{Artifact: artmodel.Artifact{MediaType: tc.mediaType}}
-			mock.OnAnything(c.accMgr, "List").Return([]accessoryModel.Accessory{
-				&accessorybase.Default{Data: accessoryModel.AccessoryData{Type: tc.accessoryType}},
-			}, nil).Once()
-			skip, runnable, err := scanAccessoryStatus(context.Background(), c.accMgr, art)
-			suite.Require().NoError(err)
-			suite.Equal(tc.skip, skip)
-			suite.Equal(tc.runnableSignature, runnable)
+			suite.Equal(tc.scannable, scannable)
 		})
 	}
 }

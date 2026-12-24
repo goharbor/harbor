@@ -45,10 +45,12 @@ func TestSkipPolicyChecking(t *testing.T) {
 	accessory.Mgr = mgr
 	t.Cleanup(func() { accessory.Mgr = oldMgr })
 
+	// These artifacts require normal policy checks without an accessory lookup.
 	for _, art := range []*artifact.Artifact{
+		{MediaType: schema2.MediaTypeImageConfig, ManifestMediaType: schema2.MediaTypeManifest},
 		{Type: "IMAGE"},
 		{MediaType: v1.MediaTypeImageConfig},
-		{MediaType: schema2.MediaTypeImageConfig},
+		{MediaType: schema2.MediaTypeImageConfig, ManifestMediaType: v1.MediaTypeImageManifest},
 		{ManifestMediaType: v1.MediaTypeImageIndex},
 		{MediaType: "application/vnd.wasm.config.v1+json"},
 	} {
@@ -58,9 +60,8 @@ func TestSkipPolicyChecking(t *testing.T) {
 	}
 
 	sig := &artifact.Artifact{ID: 1}
-	mgr.On("List", mock.Anything, mock.Anything).Return([]model.Accessory{&base.Default{
-		Data: model.AccessoryData{Type: model.TypeCosignSignature},
-	}}, nil).Once()
+	cosign := &base.Default{Data: model.AccessoryData{Type: model.TypeCosignSignature}}
+	mgr.On("List", mock.Anything, mock.Anything).Return([]model.Accessory{cosign}, nil).Once()
 	skip, err := SkipPolicyChecking(httptest.NewRequest("GET", "/", nil), 1, sig)
 	require.NoError(t, err)
 	assert.True(t, skip)

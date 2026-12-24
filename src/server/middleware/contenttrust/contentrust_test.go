@@ -371,6 +371,9 @@ func (suite *ContentTrustMiddlewareTestSuite) TestLegacyCosignSignatureWithImage
 	suite.artifact.MediaType = v1.MediaTypeImageConfig
 	mock.OnAnything(suite.artifactController, "GetByReference").Return(suite.artifact, nil)
 	mock.OnAnything(suite.projectController, "GetByName").Return(suite.project, nil)
+	mock.OnAnything(suite.accessMgr, "List").Return([]accessorymodel.Accessory{&basemodel.Default{
+		Data: accessorymodel.AccessoryData{ArtifactID: suite.artifact.ID, Type: accessorymodel.TypeCosignSignature},
+	}}, nil)
 
 	rr := httptest.NewRecorder()
 	ContentTrust()(suite.next).ServeHTTP(rr, suite.makeRequest())

@@ -85,29 +85,34 @@ func SkipPolicyChecking(r *http.Request, projectID int64, art *artifact.Artifact
 		}
 	}
 
-	runnable := art.MayBeRunnable()
-	legacyCosign := art.MediaType == v1.MediaTypeImageConfig && art.ManifestMediaType == v1.MediaTypeImageManifest
-	if runnable && !legacyCosign {
+	// Only an OCI manifest with an OCI image config can be a legacy Cosign signature.
+	runnable := art.IsRunnable()
+	if runnable && (art.ManifestMediaType != v1.MediaTypeImageManifest || art.MediaType != v1.MediaTypeImageConfig) {
 		return false, nil
 	}
+
 	accs, err := accessory.Mgr.List(r.Context(), q.New(q.KeyWords{"ArtifactID": art.ID}))
 	if err != nil {
 		return false, err
 	}
+	var hasCosign, hasNotation bool
 	for _, acc := range accs {
 		switch acc.GetData().Type {
 		case model.TypeCosignSignature:
-			if legacyCosign {
-				return isLegacyCosignManifest(art)
-			}
-			return true, nil
+			hasCosign = true
 		case model.TypeNotationSignature:
-			if !runnable {
-				return true, nil
-			}
+			hasNotation = true
 		}
 	}
 
+	// The accessory record is enough for a non-runnable signature.
+	if !runnable {
+		return hasCosign || hasNotation, nil
+	}
+	// Legacy Cosign signatures look like OCI images, so check the manifest itself.
+	if hasCosign {
+		return isLegacyCosignManifest(art)
+	}
 	return false, nil
 }
 

@@ -68,10 +68,10 @@ func (a *Artifact) IsImageIndex() bool {
 		a.ManifestMediaType == manifestlist.MediaTypeManifestList
 }
 
-// MayBeRunnable identifies artifacts that must not be treated as signature accessories
-// solely on the basis of accessory records. WASM media types are included because
-// annotations can cause Harbor to store that media type for an image configuration.
-func (a *Artifact) MayBeRunnable() bool {
+// IsRunnable reports whether Harbor treats the artifact as runnable based on
+// its type and media types. This includes WASM because annotations can cause
+// Harbor to store the WASM media type for an image configuration.
+func (a *Artifact) IsRunnable() bool {
 	return a.Type == "IMAGE" || a.MediaType == v1.MediaTypeImageConfig ||
 		a.MediaType == schema2.MediaTypeImageConfig ||
 		a.MediaType == "application/vnd.wasm.config.v1+json" || a.IsImageIndex()

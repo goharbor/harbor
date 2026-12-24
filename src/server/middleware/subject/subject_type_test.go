@@ -21,20 +21,29 @@ import (
 	v1 "github.com/opencontainers/image-spec/specs-go/v1"
 	"github.com/stretchr/testify/assert"
 
+	"github.com/goharbor/harbor/src/controller/artifact"
 	"github.com/goharbor/harbor/src/pkg/accessory/model"
 )
 
 func TestAccessoryType(t *testing.T) {
-	for _, config := range []string{v1.MediaTypeImageConfig, schema2.MediaTypeImageConfig} {
+	for _, config := range []string{v1.MediaTypeImageConfig, schema2.MediaTypeImageConfig, "application/vnd.wasm.config.v1+json"} {
+		art := &artifact.Artifact{}
+		art.MediaType = config
 		for _, artifactType := range []string{mediaTypeCosignConfig, mediaTypeCosignArtifactType, mediaTypeNotationLayer, mediaTypeHarborSBOM} {
 			t.Run(config+"/"+artifactType, func(t *testing.T) {
 				mf := &v1.Manifest{Config: v1.Descriptor{MediaType: config}, ArtifactType: artifactType}
-				assert.Equal(t, model.TypeSubject, accessoryType(mf))
+				assert.Equal(t, model.TypeSubject, accessoryType(art, mf))
 				mf.Layers = []v1.Descriptor{{Annotations: map[string]string{layerAnnotationNydusBootstrap: "true"}}}
-				assert.Equal(t, model.TypeNydusAccelerator, accessoryType(mf))
+				assert.Equal(t, model.TypeNydusAccelerator, accessoryType(art, mf))
 			})
 		}
 	}
+	t.Run("stored image type takes precedence over signature config", func(t *testing.T) {
+		art := &artifact.Artifact{}
+		art.Type = "IMAGE"
+		mf := &v1.Manifest{Config: v1.Descriptor{MediaType: mediaTypeNotationLayer}}
+		assert.Equal(t, model.TypeSubject, accessoryType(art, mf))
+	})
 	for _, tc := range []struct{ input, expected string }{
 		{mediaTypeCosignConfig, model.TypeCosignSignature},
 		{mediaTypeCosignArtifactType, model.TypeCosignSignature},
@@ -42,8 +51,10 @@ func TestAccessoryType(t *testing.T) {
 		{mediaTypeHarborSBOM, model.TypeHarborSBOM},
 	} {
 		t.Run(tc.input, func(t *testing.T) {
-			assert.Equal(t, tc.expected, accessoryType(&v1.Manifest{ArtifactType: tc.input}))
-			assert.Equal(t, tc.expected, accessoryType(&v1.Manifest{Config: v1.Descriptor{MediaType: tc.input}}))
+			art := &artifact.Artifact{}
+			assert.Equal(t, tc.expected, accessoryType(art, &v1.Manifest{ArtifactType: tc.input}))
+			art.MediaType = tc.input
+			assert.Equal(t, tc.expected, accessoryType(art, &v1.Manifest{Config: v1.Descriptor{MediaType: tc.input}}))
 		})
 	}
 }

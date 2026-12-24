@@ -74,16 +74,16 @@ func (c *checker) IsScannable(ctx context.Context, art *artifact.Artifact) (bool
 	var scannable bool
 
 	walkFn := func(a *artifact.Artifact) error {
-		ok, runnableAccessory, err := scanAccessoryStatus(ctx, c.accMgr, a)
+		isAcc, err := isAccessory(ctx, c.accMgr, a)
 		if err != nil {
 			return err
 		}
-		if ok {
+		if isAcc && !a.IsRunnable() {
 			return nil
 		}
 
 		// Pull policy requires a report for supported images even when scan scheduling skips a layer.
-		if hasScanCapability(r, a, runnableAccessory) {
+		if hasScanCapability(r, a, isAcc) {
 			scannable = true
 			return artifact.ErrBreak
 		}
@@ -98,17 +98,12 @@ func (c *checker) IsScannable(ctx context.Context, art *artifact.Artifact) (bool
 	return scannable, nil
 }
 
-// scanAccessoryStatus retains accessory exclusions for non-runnable artifacts while
-// ensuring that an accessory record cannot make a runnable image unscannable.
-func scanAccessoryStatus(ctx context.Context, mgr accessory.Manager, art *artifact.Artifact) (bool, bool, error) {
+func isAccessory(ctx context.Context, mgr accessory.Manager, art *artifact.Artifact) (bool, error) {
 	ac, err := mgr.List(ctx, q.New(q.KeyWords{"ArtifactID": art.Artifact.ID, "digest": art.Artifact.Digest}))
 	if err != nil {
-		return false, false, err
+		return false, err
 	}
-	if len(ac) > 0 && art.MayBeRunnable() {
-		return false, true, nil
-	}
-	return len(ac) > 0, false, nil
+	return len(ac) > 0, nil
 }
 
 // hasCapability returns true when scanner has capability for the artifact
@@ -124,7 +119,11 @@ func hasCapability(r *models.Registration, a *artifact.Artifact) bool {
 	return false
 }
 
-// hasScanCapability applies the same capability rule throughout scanning.
-func hasScanCapability(r *models.Registration, a *artifact.Artifact, runnableAccessory bool) bool {
-	return hasCapability(r, a) || (runnableAccessory && r.HasCapability(a.ManifestMediaType))
+// hasScanCapability is hasCapability, plus runnable accessories whose Type
+// is not in the allowlist but whose manifest the scanner can consume.
+func hasScanCapability(r *models.Registration, a *artifact.Artifact, isAcc bool) bool {
+	if hasCapability(r, a) {
+		return true
+	}
+	return isAcc && a.IsRunnable() && r.HasCapability(a.ManifestMediaType)
 }

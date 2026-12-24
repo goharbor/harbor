@@ -186,11 +186,11 @@ func (bc *basicController) collectScanningArtifacts(ctx context.Context, r *scan
 	)
 
 	walkFn := func(a *ar.Artifact) error {
-		ok, runnableAccessory, err := scanAccessoryStatus(ctx, bc.acc, a)
+		isAcc, err := isAccessory(ctx, bc.acc, a)
 		if err != nil {
 			return err
 		}
-		if ok {
+		if isAcc && !a.IsRunnable() {
 			return nil
 		}
 
@@ -206,7 +206,7 @@ func (bc *basicController) collectScanningArtifacts(ctx context.Context, r *scan
 			return nil
 		}
 
-		supported := hasScanCapability(r, a, runnableAccessory)
+		supported := hasScanCapability(r, a, isAcc)
 
 		if !supported && a.IsImageIndex() {
 			// image index not supported by the scanner, so continue to walk its children
@@ -901,11 +901,14 @@ func (bc *basicController) makeRobotAccount(ctx context.Context, projectID int64
 func (bc *basicController) launchScanJob(ctx context.Context, param *launchScanJobParam, opts *Options) error {
 	// don't launch scan job for the artifact which is not supported by the scanner
 	if !hasCapability(param.Registration, param.Artifact) {
-		skip, runnableAccessory, err := scanAccessoryStatus(ctx, bc.acc, param.Artifact)
+		isAcc, err := isAccessory(ctx, bc.acc, param.Artifact)
 		if err != nil {
 			return err
 		}
-		if skip || !hasScanCapability(param.Registration, param.Artifact, runnableAccessory) {
+		if isAcc && !param.Artifact.IsRunnable() {
+			return nil
+		}
+		if !hasScanCapability(param.Registration, param.Artifact, isAcc) {
 			return nil
 		}
 	}
