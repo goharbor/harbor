@@ -74,29 +74,18 @@ func (c *checker) IsScannable(ctx context.Context, art *artifact.Artifact) (bool
 	var scannable bool
 
 	walkFn := func(a *artifact.Artifact) error {
-		ok, err := c.isAccessory(ctx, a)
+		isAcc, err := isAccessory(ctx, c.accMgr, a)
 		if err != nil {
 			return err
 		}
-		if ok {
+		if isAcc && !a.IsRunnable() {
 			return nil
 		}
 
-		if hasCapability(r, a) {
+		// Pull policy requires a report for supported images even when scan scheduling skips a layer.
+		if hasScanCapability(r, a, isAcc) {
 			scannable = true
 			return artifact.ErrBreak
-		}
-
-		// because there are lots of in-toto sbom artifacts in dockerhub and replicated to Harbor, they are considered as image type
-		// when scanning these type of sbom artifact, the scanner might assume it is image layer with tgz format, and if scanner read the layer with a stream of tgz,
-		// it fail and close the stream abruptly and cause the pannic in the harbor core log
-		// to avoid pannic, skip scan the in-toto sbom artifact sbom artifact
-		unscannable, err := c.artifactCtl.HasUnscannableLayer(ctx, a.Digest)
-		if err != nil {
-			return err
-		}
-		if unscannable {
-			return nil
 		}
 
 		return nil
@@ -109,15 +98,12 @@ func (c *checker) IsScannable(ctx context.Context, art *artifact.Artifact) (bool
 	return scannable, nil
 }
 
-func (c *checker) isAccessory(ctx context.Context, art *artifact.Artifact) (bool, error) {
-	ac, err := c.accMgr.List(ctx, q.New(q.KeyWords{"ArtifactID": art.Artifact.ID, "digest": art.Artifact.Digest}))
+func isAccessory(ctx context.Context, mgr accessory.Manager, art *artifact.Artifact) (bool, error) {
+	ac, err := mgr.List(ctx, q.New(q.KeyWords{"ArtifactID": art.Artifact.ID, "digest": art.Artifact.Digest}))
 	if err != nil {
 		return false, err
 	}
-	if len(ac) > 0 {
-		return true, nil
-	}
-	return false, nil
+	return len(ac) > 0, nil
 }
 
 // hasCapability returns true when scanner has capability for the artifact
@@ -131,4 +117,13 @@ func hasCapability(r *models.Registration, a *artifact.Artifact) bool {
 	}
 
 	return false
+}
+
+// hasScanCapability is hasCapability, plus runnable accessories whose Type
+// is not in the allowlist but whose manifest the scanner can consume.
+func hasScanCapability(r *models.Registration, a *artifact.Artifact, isAcc bool) bool {
+	if hasCapability(r, a) {
+		return true
+	}
+	return isAcc && a.IsRunnable() && r.HasCapability(a.ManifestMediaType)
 }
