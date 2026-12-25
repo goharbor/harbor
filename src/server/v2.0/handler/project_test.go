@@ -352,6 +352,75 @@ func (suite *ProjectTestSuite) TestUpdateProjectRegistryID() {
 	}
 }
 
+func (suite *ProjectTestSuite) TestUpdateProjectVisibility() {
+	suite.Security.On("IsAuthenticated").Return(true)
+	suite.Security.On("Can", mock.Anything, mock.Anything, mock.Anything).Return(true)
+
+	{
+		// visibility=internal maps to metadata.public=auth_only
+		mock.OnAnything(suite.projectCtl, "Get").Return(suite.project, nil).Once()
+		var updated *models.Project
+		mock.OnAnything(suite.projectCtl, "Update").Run(func(args mock.Arguments) {
+			updated = args.Get(1).(*models.Project)
+		}).Return(nil).Once()
+
+		res, err := suite.PutJSON("/projects/1", map[string]any{"visibility": "internal"})
+		suite.NoError(err)
+		suite.Equal(200, res.StatusCode)
+		suite.NotNil(updated)
+		suite.Equal(models.ProjectAuthOnly, updated.Metadata["public"])
+	}
+
+	{
+		// visibility=public maps to metadata.public=true
+		mock.OnAnything(suite.projectCtl, "Get").Return(suite.project, nil).Once()
+		var updated *models.Project
+		mock.OnAnything(suite.projectCtl, "Update").Run(func(args mock.Arguments) {
+			updated = args.Get(1).(*models.Project)
+		}).Return(nil).Once()
+
+		res, err := suite.PutJSON("/projects/1", map[string]any{"visibility": "public"})
+		suite.NoError(err)
+		suite.Equal(200, res.StatusCode)
+		suite.NotNil(updated)
+		suite.Equal("true", updated.Metadata["public"])
+	}
+
+	{
+		// a consistent visibility + metadata.public combination is accepted
+		mock.OnAnything(suite.projectCtl, "Get").Return(suite.project, nil).Once()
+		mock.OnAnything(suite.projectCtl, "Update").Return(nil).Once()
+
+		res, err := suite.PutJSON("/projects/1", map[string]any{
+			"visibility": "internal",
+			"metadata":   map[string]any{"public": "auth_only"},
+		})
+		suite.NoError(err)
+		suite.Equal(200, res.StatusCode)
+	}
+
+	{
+		// an inconsistent visibility + metadata.public combination is rejected
+		mock.OnAnything(suite.projectCtl, "Get").Return(suite.project, nil).Once()
+
+		res, err := suite.PutJSON("/projects/1", map[string]any{
+			"visibility": "public",
+			"metadata":   map[string]any{"public": "false"},
+		})
+		suite.NoError(err)
+		suite.Equal(400, res.StatusCode)
+	}
+
+	{
+		// an invalid visibility value is rejected
+		mock.OnAnything(suite.projectCtl, "Get").Return(suite.project, nil).Once()
+
+		res, err := suite.PutJSON("/projects/1", map[string]any{"visibility": "auth_only"})
+		suite.NoError(err)
+		suite.Equal(400, res.StatusCode)
+	}
+}
+
 func TestProjectTestSuite(t *testing.T) {
 	suite.Run(t, &ProjectTestSuite{})
 }

@@ -156,6 +156,20 @@ func (a *projectAPI) CreateProject(ctx context.Context, params operation.CreateP
 		req.Metadata.Public = strconv.FormatBool(*req.Public)
 	}
 
+	// "visibility" is the preferred API surface for the access level; the
+	// public property and metadata.public stay as accepted aliases. An
+	// explicit combination that says different things is rejected.
+	if v := lib.StringValue(req.Visibility); v != "" {
+		pub, valid := pkgModels.PublicValueForVisibility(v)
+		if !valid {
+			return a.SendError(ctx, errors.BadRequestError(nil).WithMessagef("visibility should only be 'private', 'internal' or 'public', but got: '%s'", v))
+		}
+		if req.Metadata.Public != "" && req.Metadata.Public != pub {
+			return a.SendError(ctx, errors.BadRequestError(nil).WithMessagef("metadata.public ('%s') is inconsistent with visibility ('%s')", req.Metadata.Public, v))
+		}
+		req.Metadata.Public = pub
+	}
+
 	// populate public metadata as false if it isn't set
 	if req.Metadata.Public == "" {
 		req.Metadata.Public = strconv.FormatBool(false)
@@ -460,6 +474,23 @@ func (a *projectAPI) ListProjects(ctx context.Context, params operation.ListProj
 	if params.Public != nil {
 		query.Keywords["public"] = lib.BoolValue(params.Public)
 	}
+	// "visibility" is the preferred filter surface for the access level;
+	// translate it to the underlying metadata.public value here so all the
+	// downstream logic (member/names query widening, anonymous handling,
+	// FilterByPublic) applies unchanged. Filtering directly on
+	// metadata.public (e.g. q=public=auth_only) stays supported as an alias.
+	if vis, ok := query.Keywords["visibility"]; ok {
+		s, isStr := vis.(string)
+		if !isStr {
+			return a.SendError(ctx, errors.BadRequestError(nil).WithMessage("visibility must be a string"))
+		}
+		pub, valid := pkgModels.PublicValueForVisibility(s)
+		if !valid {
+			return a.SendError(ctx, errors.BadRequestError(nil).WithMessagef("visibility should only be 'private', 'internal' or 'public', but got: '%s'", s))
+		}
+		delete(query.Keywords, "visibility")
+		query.Keywords["public"] = pub
+	}
 	// an explicit request for strictly auth_only projects (via q=public=auth_only,
 	// as the dedicated "public" param above only accepts a boolean) narrows the
 	// member/names union below down to the auth_only set
@@ -625,6 +656,24 @@ func (a *projectAPI) UpdateProject(ctx context.Context, params operation.UpdateP
 		params.Project.Metadata.EnableContentTrust = nil
 		if err := validateProxyCacheRepositoryFilterUpdate(params.Project.Metadata, p.Metadata); err != nil {
 			return a.SendError(ctx, err)
+		}
+	}
+
+	// "visibility" is the preferred API surface for the access level;
+	// metadata.public stays as an accepted alias. An explicit combination
+	// that says different things is rejected.
+	if v := lib.StringValue(params.Project.Visibility); v != "" {
+		pub, valid := pkgModels.PublicValueForVisibility(v)
+		if !valid {
+			return a.SendError(ctx, errors.BadRequestError(nil).WithMessagef("visibility should only be 'private', 'internal' or 'public', but got: '%s'", v))
+		}
+		if params.Project.Metadata == nil {
+			params.Project.Metadata = &models.ProjectMetadata{Public: pub}
+		} else {
+			if params.Project.Metadata.Public != "" && params.Project.Metadata.Public != pub {
+				return a.SendError(ctx, errors.BadRequestError(nil).WithMessagef("metadata.public ('%s') is inconsistent with visibility ('%s')", params.Project.Metadata.Public, v))
+			}
+			params.Project.Metadata.Public = pub
 		}
 	}
 
