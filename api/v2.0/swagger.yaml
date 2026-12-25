@@ -7597,6 +7597,13 @@ definitions:
         type: boolean
         description: deprecated, reserved for project creation in replication
         x-nullable: true
+      visibility:
+        type: string
+        description: >-
+          The visibility of the project, one of "private", "internal" or "public".
+          It is the preferred surface for the access level and takes precedence over
+          the public and metadata.public properties; an inconsistent combination is rejected.
+        x-nullable: true
       metadata:
         description: The metadata of the project.
         $ref: '#/definitions/ProjectMetadata'
@@ -7671,6 +7678,12 @@ definitions:
         type: integer
         description: The number of the repositories under this project.
         x-omitempty: false
+      visibility:
+        type: string
+        description: >-
+          The visibility of the project, derived from the metadata.public value:
+          "public", "internal" or "private".
+        x-omitempty: false
       metadata:
         description: The metadata of the project.
         $ref: '#/definitions/ProjectMetadata'
@@ -7691,7 +7704,7 @@ definitions:
     properties:
       public:
         type: string
-        description: 'The public status of the project. The valid values are "true", "false", "auth_only". "auth_only" allows any authenticated user to access the project with read-only permissions.'
+        description: 'The public status of the project. The valid values are "true", "false", "auth_only". "auth_only" allows any authenticated user to access the project with read-only permissions. Note: the visibility property is the preferred surface for the access level; the value "auth_only" is an alias for visibility "internal".'
       enable_content_trust:
         type: string
         description: 'Whether content trust is enabled or not. If it is enabled, user can''t pull unsigned images from this project. The valid values are "true", "false".'

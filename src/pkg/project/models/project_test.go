@@ -45,6 +45,51 @@ func TestIsAuthOnly(t *testing.T) {
 	assert.False(t, p.IsAuthOnly())
 }
 
+func TestVisibility(t *testing.T) {
+	cases := []struct {
+		metadata map[string]string
+		want     string
+	}{
+		{map[string]string{"public": "true"}, VisibilityPublic},
+		{map[string]string{"public": "auth_only"}, VisibilityInternal},
+		{map[string]string{"public": "false"}, VisibilityPrivate},
+		{map[string]string{}, VisibilityPrivate},
+		{nil, VisibilityPrivate},
+	}
+	for _, tc := range cases {
+		p := &Project{Metadata: tc.metadata}
+		assert.Equal(t, tc.want, p.Visibility())
+	}
+}
+
+func TestPublicValueForVisibility(t *testing.T) {
+	cases := []struct {
+		visibility string
+		want       string
+		wantOK     bool
+	}{
+		{VisibilityPublic, "true", true},
+		{VisibilityInternal, ProjectAuthOnly, true},
+		{VisibilityPrivate, "false", true},
+		{"", "", false},
+		{"auth_only", "", false},
+		{"Public", "", false},
+	}
+	for _, tc := range cases {
+		got, ok := PublicValueForVisibility(tc.visibility)
+		assert.Equal(t, tc.wantOK, ok)
+		assert.Equal(t, tc.want, got)
+	}
+
+	// the mapping must round-trip with Project.Visibility
+	for _, pub := range []string{"true", "false", ProjectAuthOnly} {
+		p := &Project{Metadata: map[string]string{"public": pub}}
+		mapped, ok := PublicValueForVisibility(p.Visibility())
+		assert.True(t, ok)
+		assert.Equal(t, pub, mapped)
+	}
+}
+
 // captureQS captures the SQL expression passed to FilterRaw so we can assert
 // that FilterByPublic generates the correct subquery for each access level.
 type captureQS struct {

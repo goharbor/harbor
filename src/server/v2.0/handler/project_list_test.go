@@ -256,3 +256,122 @@ func TestListProjects_Anonymous(t *testing.T) {
 		mockCtl.AssertExpectations(t)
 	})
 }
+
+// TestListProjects_VisibilityKeyword verifies that the q=visibility=...
+// filter — the preferred surface per the maintainer review — is translated
+// to the underlying metadata.public value and then behaves exactly like the
+// equivalent q=public=... filter: internal maps to the strict auth_only set
+// for authenticated non-admins, and to an empty result for anonymous callers.
+func TestListProjects_VisibilityKeyword(t *testing.T) {
+	t.Run("q=visibility=internal behaves like q=public=auth_only for a member", func(t *testing.T) {
+		mockCtl := &projecttesting.Controller{}
+		a := &projectAPI{projectCtl: mockCtl}
+
+		mockCtl.On("Count", mock.Anything, mock.MatchedBy(func(query *q.Query) bool {
+			if _, hasVisibility := query.Keywords["visibility"]; hasVisibility {
+				return false
+			}
+			member, ok := query.Keywords["member"].(*pkgModels.MemberQuery)
+			if !ok || member.WithPublic || !member.WithAuthOnly {
+				return false
+			}
+			public, publicKept := query.Keywords["public"]
+			if !publicKept {
+				return false
+			}
+			s, isStr := public.(string)
+			return isStr && s == pkgModels.ProjectAuthOnly
+		})).Return(int64(0), nil).Once()
+
+		user := &commonmodels.User{UserID: 1, Username: "member-user"}
+		secCtx := local.NewSecurityContext(user)
+		ctx := security.NewContext(context.Background(), secCtx)
+
+		resp := a.ListProjects(ctx, operation.ListProjectsParams{Q: strPtr("visibility=internal")})
+		require.NotNil(t, resp)
+
+		mockCtl.AssertExpectations(t)
+	})
+
+	t.Run("q=visibility=public keeps strict public semantics for a member", func(t *testing.T) {
+		mockCtl := &projecttesting.Controller{}
+		a := &projectAPI{projectCtl: mockCtl}
+
+		mockCtl.On("Count", mock.Anything, mock.MatchedBy(func(query *q.Query) bool {
+			if _, hasVisibility := query.Keywords["visibility"]; hasVisibility {
+				return false
+			}
+			member, ok := query.Keywords["member"].(*pkgModels.MemberQuery)
+			if !ok || !member.WithPublic || member.WithAuthOnly {
+				return false
+			}
+			public, publicKept := query.Keywords["public"]
+			if !publicKept {
+				return false
+			}
+			s, isStr := public.(string)
+			return isStr && s == "true"
+		})).Return(int64(0), nil).Once()
+
+		user := &commonmodels.User{UserID: 1, Username: "member-user"}
+		secCtx := local.NewSecurityContext(user)
+		ctx := security.NewContext(context.Background(), secCtx)
+
+		resp := a.ListProjects(ctx, operation.ListProjectsParams{Q: strPtr("visibility=public")})
+		require.NotNil(t, resp)
+
+		mockCtl.AssertExpectations(t)
+	})
+
+	t.Run("q=visibility=private keeps strict private semantics for a member", func(t *testing.T) {
+		mockCtl := &projecttesting.Controller{}
+		a := &projectAPI{projectCtl: mockCtl}
+
+		mockCtl.On("Count", mock.Anything, mock.MatchedBy(func(query *q.Query) bool {
+			if _, hasVisibility := query.Keywords["visibility"]; hasVisibility {
+				return false
+			}
+			member, ok := query.Keywords["member"].(*pkgModels.MemberQuery)
+			if !ok || member.WithPublic || member.WithAuthOnly {
+				return false
+			}
+			public, publicKept := query.Keywords["public"]
+			if !publicKept {
+				return false
+			}
+			s, isStr := public.(string)
+			return isStr && s == "false"
+		})).Return(int64(0), nil).Once()
+
+		user := &commonmodels.User{UserID: 1, Username: "member-user"}
+		secCtx := local.NewSecurityContext(user)
+		ctx := security.NewContext(context.Background(), secCtx)
+
+		resp := a.ListProjects(ctx, operation.ListProjectsParams{Q: strPtr("visibility=private")})
+		require.NotNil(t, resp)
+
+		mockCtl.AssertExpectations(t)
+	})
+
+	t.Run("anonymous q=visibility=internal returns empty without querying", func(t *testing.T) {
+		mockCtl := &projecttesting.Controller{}
+		a := &projectAPI{projectCtl: mockCtl}
+
+		resp := a.ListProjects(context.Background(), operation.ListProjectsParams{Q: strPtr("visibility=internal")})
+		require.NotNil(t, resp)
+
+		mockCtl.AssertNotCalled(t, "Count", mock.Anything, mock.Anything)
+		mockCtl.AssertNotCalled(t, "List", mock.Anything, mock.Anything)
+	})
+
+	t.Run("invalid visibility is rejected", func(t *testing.T) {
+		mockCtl := &projecttesting.Controller{}
+		a := &projectAPI{projectCtl: mockCtl}
+
+		resp := a.ListProjects(context.Background(), operation.ListProjectsParams{Q: strPtr("visibility=internal-public")})
+		require.NotNil(t, resp)
+
+		mockCtl.AssertNotCalled(t, "Count", mock.Anything, mock.Anything)
+		mockCtl.AssertNotCalled(t, "List", mock.Anything, mock.Anything)
+	})
+}
