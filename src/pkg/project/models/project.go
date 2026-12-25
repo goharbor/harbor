@@ -33,6 +33,21 @@ const (
 	ProjectPublic = "public"
 	// ProjectPrivate means project is private
 	ProjectPrivate = "private"
+	// ProjectAuthOnly means project is accessible to any authenticated user
+	ProjectAuthOnly = "auth_only"
+)
+
+// Visibility levels exposed via the API. They are derived from (and mapped
+// back to) the "public" metadata value, which stays the single source of
+// truth in storage: "public" <-> public=true, "internal" <-> public=auth_only,
+// "private" <-> public=false.
+const (
+	// VisibilityPrivate means the project is accessible to project members only
+	VisibilityPrivate = "private"
+	// VisibilityInternal means the project is accessible to any authenticated user
+	VisibilityInternal = "internal"
+	// VisibilityPublic means the project is accessible to anyone
+	VisibilityPublic = "public"
 )
 
 func init() {
@@ -58,8 +73,9 @@ type Project struct {
 
 // NamesQuery ...
 type NamesQuery struct {
-	Names      []string // the names of project
-	WithPublic bool     // include the public projects
+	Names        []string // the names of project
+	WithPublic   bool     // include the public projects
+	WithAuthOnly bool     // include auth_only projects (accessible to all authenticated users)
 }
 
 // GetMetadata ...
@@ -87,6 +103,43 @@ func (p *Project) IsPublic() bool {
 	}
 
 	return isTrue(public)
+}
+
+// IsAuthOnly returns true when the project is accessible to any
+// authenticated user (but not to anonymous ones)
+func (p *Project) IsAuthOnly() bool {
+	public, exist := p.GetMetadata(ProMetaPublic)
+	if !exist {
+		return false
+	}
+	return public == ProjectAuthOnly
+}
+
+// Visibility returns the visibility level of the project, derived from the
+// "public" metadata value: "public", "internal" or "private"
+func (p *Project) Visibility() string {
+	switch {
+	case p.IsPublic():
+		return VisibilityPublic
+	case p.IsAuthOnly():
+		return VisibilityInternal
+	default:
+		return VisibilityPrivate
+	}
+}
+
+// PublicValueForVisibility maps a visibility level to the corresponding
+// "public" metadata value. It returns false when the visibility is unknown.
+func PublicValueForVisibility(visibility string) (string, bool) {
+	switch visibility {
+	case VisibilityPublic:
+		return "true", true
+	case VisibilityInternal:
+		return ProjectAuthOnly, true
+	case VisibilityPrivate:
+		return "false", true
+	}
+	return "", false
 }
 
 // IsProxy returns true when the project type is proxy cache
@@ -205,7 +258,9 @@ func (p *Project) ProxyCacheLocalOnNotFound() bool {
 // FilterByPublic returns orm.QuerySeter with public filter
 func (p *Project) FilterByPublic(_ context.Context, qs orm.QuerySeter, _ string, value any) orm.QuerySeter {
 	subQuery := `SELECT project_id FROM project_metadata WHERE name = 'public' AND value = '%s'`
-	if isTrue(value) {
+	if s, ok := value.(string); ok && s == ProjectAuthOnly {
+		subQuery = fmt.Sprintf(subQuery, ProjectAuthOnly)
+	} else if isTrue(value) {
 		subQuery = fmt.Sprintf(subQuery, "true")
 	} else {
 		subQuery = fmt.Sprintf(subQuery, "false")
@@ -236,6 +291,10 @@ func (p *Project) FilterByMember(_ context.Context, qs orm.QuerySeter, _ string,
 
 	if query.WithPublic {
 		subQuery = fmt.Sprintf("(%s) UNION (SELECT project_id FROM project_metadata WHERE name = 'public' AND value = 'true')", subQuery)
+	}
+
+	if query.WithAuthOnly {
+		subQuery = fmt.Sprintf("(%s) UNION (SELECT project_id FROM project_metadata WHERE name = 'public' AND value = '%s')", subQuery, ProjectAuthOnly)
 	}
 
 	if len(query.GroupIDs) > 0 {
@@ -270,6 +329,10 @@ func (p *Project) FilterByNames(_ context.Context, qs orm.QuerySeter, _ string, 
 
 	if query.WithPublic {
 		subQuery = fmt.Sprintf("(%s) UNION (SELECT project_id FROM project_metadata WHERE name = 'public' AND value = 'true')", subQuery)
+	}
+
+	if query.WithAuthOnly {
+		subQuery = fmt.Sprintf("(%s) UNION (SELECT project_id FROM project_metadata WHERE name = 'public' AND value = '%s')", subQuery, ProjectAuthOnly)
 	}
 
 	return qs.FilterRaw("project_id", fmt.Sprintf("IN (%s)", subQuery))

@@ -156,15 +156,29 @@ func (a *projectAPI) CreateProject(ctx context.Context, params operation.CreateP
 		req.Metadata.Public = strconv.FormatBool(*req.Public)
 	}
 
+	// "visibility" is the preferred API surface for the access level; the
+	// public property and metadata.public stay as accepted aliases. An
+	// explicit combination that says different things is rejected.
+	if v := lib.StringValue(req.Visibility); v != "" {
+		pub, valid := pkgModels.PublicValueForVisibility(v)
+		if !valid {
+			return a.SendError(ctx, errors.BadRequestError(nil).WithMessagef("visibility should only be 'private', 'internal' or 'public', but got: '%s'", v))
+		}
+		if req.Metadata.Public != "" && req.Metadata.Public != pub {
+			return a.SendError(ctx, errors.BadRequestError(nil).WithMessagef("metadata.public ('%s') is inconsistent with visibility ('%s')", req.Metadata.Public, v))
+		}
+		req.Metadata.Public = pub
+	}
+
 	// populate public metadata as false if it isn't set
 	if req.Metadata.Public == "" {
 		req.Metadata.Public = strconv.FormatBool(false)
 	}
 
-	// validate metadata.public value, should only be "true" or "false"
+	// validate metadata.public value, should only be "true", "false" or "auth_only"
 	if p := req.Metadata.Public; p != "" {
-		if p != "true" && p != "false" {
-			return a.SendError(ctx, errors.BadRequestError(nil).WithMessagef("metadata.public should only be 'true' or 'false', but got: '%s'", p))
+		if p != "true" && p != "false" && p != pkgModels.ProjectAuthOnly {
+			return a.SendError(ctx, errors.BadRequestError(nil).WithMessagef("metadata.public should only be 'true', 'false' or 'auth_only', but got: '%s'", p))
 		}
 	}
 
@@ -460,6 +474,32 @@ func (a *projectAPI) ListProjects(ctx context.Context, params operation.ListProj
 	if params.Public != nil {
 		query.Keywords["public"] = lib.BoolValue(params.Public)
 	}
+	// "visibility" is the preferred filter surface for the access level;
+	// translate it to the underlying metadata.public value here so all the
+	// downstream logic (member/names query widening, anonymous handling,
+	// FilterByPublic) applies unchanged. Filtering directly on
+	// metadata.public (e.g. q=public=auth_only) stays supported as an alias.
+	if vis, ok := query.Keywords["visibility"]; ok {
+		s, isStr := vis.(string)
+		if !isStr {
+			return a.SendError(ctx, errors.BadRequestError(nil).WithMessage("visibility must be a string"))
+		}
+		pub, valid := pkgModels.PublicValueForVisibility(s)
+		if !valid {
+			return a.SendError(ctx, errors.BadRequestError(nil).WithMessagef("visibility should only be 'private', 'internal' or 'public', but got: '%s'", s))
+		}
+		delete(query.Keywords, "visibility")
+		query.Keywords["public"] = pub
+	}
+	// an explicit request for strictly auth_only projects (via q=public=auth_only,
+	// as the dedicated "public" param above only accepts a boolean) narrows the
+	// member/names union below down to the auth_only set
+	isExplicitAuthOnly := false
+	if public, ok := query.Keywords["public"]; ok {
+		if s, isStr := public.(string); isStr && s == pkgModels.ProjectAuthOnly {
+			isExplicitAuthOnly = true
+		}
+	}
 
 	secCtx, ok := security.FromContext(ctx)
 	if ok && secCtx.IsAuthenticated() {
@@ -477,6 +517,13 @@ func (a *projectAPI) ListProjects(ctx context.Context, params operation.ListProj
 				// so also return public projects for the member
 				if public, ok := query.Keywords["public"]; !ok || lib.ToBool(public) {
 					member.WithPublic = true
+				}
+
+				// include auth_only projects only when no explicit public filter
+				// is set, or when the caller explicitly asked for auth_only ones;
+				// an explicit public=true/false keeps its strict semantics
+				if _, ok := query.Keywords["public"]; !ok || isExplicitAuthOnly {
+					member.WithAuthOnly = true
 				}
 
 				query.Keywords["member"] = member
@@ -498,6 +545,11 @@ func (a *projectAPI) ListProjects(ctx context.Context, params operation.ListProj
 					if public, ok := query.Keywords["public"]; !ok || lib.ToBool(public) {
 						namesQuery.WithPublic = true
 					}
+					// include auth_only projects only when no explicit public filter
+					// is set, or when the caller explicitly asked for auth_only ones
+					if _, ok := query.Keywords["public"]; !ok || isExplicitAuthOnly {
+						namesQuery.WithAuthOnly = true
+					}
 					query.Keywords["names"] = namesQuery
 				}
 			} else {
@@ -506,8 +558,11 @@ func (a *projectAPI) ListProjects(ctx context.Context, params operation.ListProj
 			}
 		}
 	} else {
-		if params.Public != nil && !*params.Public {
-			// anonymous want to query private projects return empty projects directly
+		// anonymous can only ever see strictly public projects, any other
+		// visibility filter has an empty visible intersection; the check
+		// covers both the dedicated "public" param and the q=public=... keyword
+		if public, ok := query.Keywords["public"]; ok && !lib.ToBool(public) {
+			// anonymous want to query non-public projects return empty projects directly
 			return operation.NewListProjectsOK().WithXTotalCount(0).WithPayload([]*models.Project{})
 		}
 		// force to return public projects for anonymous
@@ -603,6 +658,32 @@ func (a *projectAPI) UpdateProject(ctx context.Context, params operation.UpdateP
 			return a.SendError(ctx, err)
 		}
 	}
+
+	// "visibility" is the preferred API surface for the access level;
+	// metadata.public stays as an accepted alias. An explicit combination
+	// that says different things is rejected.
+	if v := lib.StringValue(params.Project.Visibility); v != "" {
+		pub, valid := pkgModels.PublicValueForVisibility(v)
+		if !valid {
+			return a.SendError(ctx, errors.BadRequestError(nil).WithMessagef("visibility should only be 'private', 'internal' or 'public', but got: '%s'", v))
+		}
+		if params.Project.Metadata == nil {
+			params.Project.Metadata = &models.ProjectMetadata{Public: pub}
+		} else {
+			if params.Project.Metadata.Public != "" && params.Project.Metadata.Public != pub {
+				return a.SendError(ctx, errors.BadRequestError(nil).WithMessagef("metadata.public ('%s') is inconsistent with visibility ('%s')", params.Project.Metadata.Public, v))
+			}
+			params.Project.Metadata.Public = pub
+		}
+	}
+
+	// validate metadata.public value, should only be "true", "false" or "auth_only"
+	if params.Project.Metadata != nil {
+		if pub := params.Project.Metadata.Public; pub != "" && pub != "true" && pub != "false" && pub != pkgModels.ProjectAuthOnly {
+			return a.SendError(ctx, errors.BadRequestError(nil).WithMessagef("metadata.public should only be 'true', 'false' or 'auth_only', but got: '%s'", pub))
+		}
+	}
+
 	if err := lib.JSONCopy(&p.Metadata, params.Project.Metadata); err != nil {
 		log.Warningf("failed to call JSONCopy on project metadata when UpdateProject, error: %v", err)
 	}

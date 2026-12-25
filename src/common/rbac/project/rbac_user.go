@@ -25,6 +25,12 @@ type rbacUser struct {
 	username     string
 	projectRoles []*projectRBACRole
 	policies     []*types.Policy
+
+	// isAuthenticated reports whether the visitor is an authenticated
+	// principal (local user, robot, etc.) rather than an anonymous one.
+	// It gates the public-equivalent read policies handed out for
+	// auth_only projects.
+	isAuthenticated bool
 }
 
 // GetUserName returns username of the visitor
@@ -50,6 +56,10 @@ func (pru *rbacUser) GetPolicies() []*types.Policy {
 	}
 
 	if pru.project.IsPublic() {
+		policies = append(policies, getPoliciesForPublicProject(pru.project.ProjectID)...)
+	} else if pru.project.IsAuthOnly() && pru.isAuthenticated {
+		// auth_only projects grant the same read-only policies as public
+		// ones, but only to authenticated users — never to anonymous ones
 		policies = append(policies, getPoliciesForPublicProject(pru.project.ProjectID)...)
 	}
 

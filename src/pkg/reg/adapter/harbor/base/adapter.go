@@ -28,6 +28,7 @@ import (
 	"github.com/goharbor/harbor/src/lib/config"
 	"github.com/goharbor/harbor/src/lib/errors"
 	"github.com/goharbor/harbor/src/lib/log"
+	proModels "github.com/goharbor/harbor/src/pkg/project/models"
 	"github.com/goharbor/harbor/src/pkg/reg/adapter/native"
 	"github.com/goharbor/harbor/src/pkg/reg/model"
 	"github.com/goharbor/harbor/src/pkg/reg/util"
@@ -312,6 +313,11 @@ func parsePublic(metadata map[string]any) bool {
 	}
 	pubstr, ok := pub.(string)
 	if ok {
+		// an auth_only (internal) project is not public on the remote side;
+		// treat it as private rather than failing to parse the value
+		if pubstr == proModels.ProjectAuthOnly {
+			return false
+		}
 		public, err := strconv.ParseBool(pubstr)
 		if err != nil {
 			log.Errorf("failed to parse %s to bool: %v", pubstr, err)

@@ -423,7 +423,7 @@ export class CreateProjectComponent
             ? +this.project.registry_id
             : null;
         const metadata: Record<string, string> = {
-            public: this.project.metadata.public ? 'true' : 'false',
+            public: <string>this.project.metadata.public,
             proxy_speed_kb: this.project.metadata.bandwidth.toString(),
             max_upstream_conn:
                 this.project.metadata.max_upstream_conn.toString(),
