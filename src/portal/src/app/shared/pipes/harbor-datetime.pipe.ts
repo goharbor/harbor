@@ -23,7 +23,7 @@ import {
     isSupportedLanguage,
 } from '../units/shared.utils';
 
-const baseTimeLine: Date = new Date('1970-1-1');
+const baseTimeLine = new Date(1970, 0, 1).getTime();
 
 const formatTransformers: Record<
     DatetimeRendering,
@@ -40,7 +40,11 @@ const formatTransformers: Record<
 })
 export class HarborDatetimePipe implements PipeTransform {
     transform(value: any, format?: string): string {
-        if (value && value <= baseTimeLine) {
+        const timestamp =
+            typeof value === 'string' && Number.isNaN(Number(value))
+                ? Date.parse(value)
+                : value;
+        if (value && timestamp <= baseTimeLine) {
             // invalid date
             return '-';
         }
