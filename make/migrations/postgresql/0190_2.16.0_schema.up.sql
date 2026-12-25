@@ -62,3 +62,14 @@ BEGIN
             FOREIGN KEY (role) REFERENCES role (role_id) ON DELETE RESTRICT;
     END IF;
 END $$;
+
+/*
+Separate artifact creation time from push time (issue #24613).
+push_time is refreshed when a client re-pushes an existing artifact so
+"pushed within the last # days" retention rules keep it; creation_time
+records the first push and never moves, so age-based reporting and
+retention CreationTime stay truthful. Existing rows are backfilled
+from push_time, the best available approximation of first push.
+*/
+ALTER TABLE artifact ADD COLUMN IF NOT EXISTS creation_time timestamp with time zone;
+UPDATE artifact SET creation_time = push_time WHERE creation_time IS NULL;
