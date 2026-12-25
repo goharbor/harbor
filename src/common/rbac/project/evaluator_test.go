@@ -87,6 +87,15 @@ var (
 			"public": "false",
 		},
 	}
+
+	authOnly = &proModels.Project{
+		ProjectID: 4,
+		Name:      "auth_only_project",
+		OwnerID:   1,
+		Metadata: map[string]string{
+			"public": proModels.ProjectAuthOnly,
+		},
+	}
 )
 
 func TestAnonymousAccess(t *testing.T) {
@@ -151,6 +160,74 @@ func TestProjectRoleAccess(t *testing.T) {
 		resource := NewNamespace(public.ProjectID).Resource(rbac.ResourceRepository)
 		assert.False(evaluator.HasPermission(context.TODO(), resource, rbac.ActionPush))
 		ctl_r.AssertNotCalled(t, "Get")
+	}
+}
+
+func TestAuthOnlyAccess(t *testing.T) {
+	assert := assert.New(t)
+	resource := NewNamespace(authOnly.ProjectID).Resource(rbac.ResourceRepository)
+
+	{ // anonymous → pull denied
+		ctl := &projecttesting.Controller{}
+		ctl_r := &stubRoleCtl{}
+		mock.OnAnything(ctl, "Get").Return(authOnly, nil)
+		evaluator := NewEvaluator(ctl, NewBuilderForUser(nil, ctl, ctl_r))
+		assert.False(evaluator.HasPermission(context.TODO(), resource, rbac.ActionPull))
+	}
+
+	{ // authenticated non-member → pull allowed
+		ctl := &projecttesting.Controller{}
+		ctl_r := &stubRoleCtl{}
+		mock.OnAnything(ctl, "Get").Return(authOnly, nil)
+		mock.OnAnything(ctl, "ListRoles").Return([]int{}, nil)
+		user := &models.User{UserID: 2, Username: "nonmember"}
+		evaluator := NewEvaluator(ctl, NewBuilderForUser(user, ctl, ctl_r))
+		assert.True(evaluator.HasPermission(context.TODO(), resource, rbac.ActionPull))
+	}
+
+	{ // authenticated non-member → push denied
+		ctl := &projecttesting.Controller{}
+		ctl_r := &stubRoleCtl{}
+		mock.OnAnything(ctl, "Get").Return(authOnly, nil)
+		mock.OnAnything(ctl, "ListRoles").Return([]int{}, nil)
+		user := &models.User{UserID: 2, Username: "nonmember"}
+		evaluator := NewEvaluator(ctl, NewBuilderForUser(user, ctl, ctl_r))
+		assert.False(evaluator.HasPermission(context.TODO(), resource, rbac.ActionPush))
+	}
+
+	{ // authenticated non-member → can read the project itself
+		ctl := &projecttesting.Controller{}
+		ctl_r := &stubRoleCtl{}
+		mock.OnAnything(ctl, "Get").Return(authOnly, nil)
+		mock.OnAnything(ctl, "ListRoles").Return([]int{}, nil)
+		user := &models.User{UserID: 2, Username: "nonmember"}
+		evaluator := NewEvaluator(ctl, NewBuilderForUser(user, ctl, ctl_r))
+		self := NewNamespace(authOnly.ProjectID).Resource(rbac.ResourceSelf)
+		assert.True(evaluator.HasPermission(context.TODO(), self, rbac.ActionRead))
+	}
+}
+
+func TestAuthOnlyWithProjectRole(t *testing.T) {
+	assert := assert.New(t)
+	resource := NewNamespace(authOnly.ProjectID).Resource(rbac.ResourceRepository)
+	user := &models.User{UserID: 1, Username: "username"}
+
+	{ // developer member → push allowed via role
+		ctl := &projecttesting.Controller{}
+		ctl_r := &stubRoleCtl{}
+		mock.OnAnything(ctl, "Get").Return(authOnly, nil)
+		mock.OnAnything(ctl, "ListRoles").Return([]int{common.RoleDeveloper}, nil)
+		evaluator := NewEvaluator(ctl, NewBuilderForUser(user, ctl, ctl_r))
+		assert.True(evaluator.HasPermission(context.TODO(), resource, rbac.ActionPush))
+	}
+	{ // guest member → pull allowed, push denied
+		ctl := &projecttesting.Controller{}
+		ctl_r := &stubRoleCtl{}
+		mock.OnAnything(ctl, "Get").Return(authOnly, nil)
+		mock.OnAnything(ctl, "ListRoles").Return([]int{common.RoleGuest}, nil)
+		evaluator := NewEvaluator(ctl, NewBuilderForUser(user, ctl, ctl_r))
+		assert.True(evaluator.HasPermission(context.TODO(), resource, rbac.ActionPull))
+		assert.False(evaluator.HasPermission(context.TODO(), resource, rbac.ActionPush))
 	}
 }
 
