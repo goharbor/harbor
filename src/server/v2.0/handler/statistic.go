@@ -24,6 +24,7 @@ import (
 	"github.com/goharbor/harbor/src/controller/project"
 	"github.com/goharbor/harbor/src/controller/repository"
 	"github.com/goharbor/harbor/src/lib/q"
+	pkgModels "github.com/goharbor/harbor/src/pkg/project/models"
 	"github.com/goharbor/harbor/src/pkg/systemartifact"
 	"github.com/goharbor/harbor/src/server/v2.0/models"
 	operation "github.com/goharbor/harbor/src/server/v2.0/restapi/operations/statistic"
@@ -76,6 +77,12 @@ func (s *statisticAPI) GetStatistic(ctx context.Context, _ operation.GetStatisti
 		statistic.PublicRepoCount = n
 	}
 
+	authOnlyCount, err := s.proCtl.Count(ctx, q.New(q.KeyWords{"public": pkgModels.ProjectAuthOnly}))
+	if err != nil {
+		return s.SendError(ctx, err)
+	}
+	statistic.AuthOnlyProjectCount = authOnlyCount
+
 	securityCtx, err := s.GetSecurityContext(ctx)
 	if err != nil {
 		return s.SendError(ctx, err)
@@ -87,7 +94,7 @@ func (s *statisticAPI) GetStatistic(ctx context.Context, _ operation.GetStatisti
 			return s.SendError(ctx, err)
 		}
 		statistic.TotalProjectCount = count
-		statistic.PrivateProjectCount = count - statistic.PublicProjectCount
+		statistic.PrivateProjectCount = count - statistic.PublicProjectCount - statistic.AuthOnlyProjectCount
 
 		n, err := s.repoCtl.Count(ctx, nil)
 		if err != nil {

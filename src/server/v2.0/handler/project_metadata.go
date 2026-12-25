@@ -155,7 +155,19 @@ func (p *projectMetadataAPI) validate(ctx context.Context, projectID int64, meta
 	}
 
 	switch key {
-	case proModels.ProMetaPublic, proModels.ProMetaEnableContentTrust, proModels.ProMetaEnableContentTrustCosign,
+	case proModels.ProMetaPublic:
+		// the public metadata is tri-state: "true", "false" or "auth_only"
+		// ("auth_only" allows any authenticated user to access the project)
+		if value == proModels.ProjectAuthOnly {
+			metas[key] = proModels.ProjectAuthOnly
+		} else {
+			v, err := strconv.ParseBool(value)
+			if err != nil {
+				return nil, errors.New(nil).WithCode(errors.BadRequestCode).WithMessagef("invalid value: %s", value)
+			}
+			metas[key] = strconv.FormatBool(v)
+		}
+	case proModels.ProMetaEnableContentTrust, proModels.ProMetaEnableContentTrustCosign,
 		proModels.ProMetaAutoSBOMGen, proModels.ProMetaPreventVul, proModels.ProMetaAutoScan, proModels.ProMetaReuseSysCVEAllowlist,
 		proModels.ProMetaProxyCacheLocalOnNotFound, proModels.ProMetaProxyReferrerAPI:
 		v, err := strconv.ParseBool(value)

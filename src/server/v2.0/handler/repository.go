@@ -124,9 +124,10 @@ func (r *repositoryAPI) listAuthorizedProjectIDs(ctx context.Context) ([]int64, 
 		case *local.SecurityContext:
 			currentUser := v.User()
 			query.Keywords["member"] = &project.MemberQuery{
-				UserID:     currentUser.UserID,
-				GroupIDs:   currentUser.GroupIDs,
-				WithPublic: true,
+				UserID:       currentUser.UserID,
+				GroupIDs:     currentUser.GroupIDs,
+				WithPublic:   true,
+				WithAuthOnly: true,
 			}
 		case *robot.SecurityContext:
 			// for the system level robot that covers all the project, see it as the system admin.
@@ -142,8 +143,9 @@ func (r *repositoryAPI) listAuthorizedProjectIDs(ctx context.Context) ([]int64, 
 			}
 			if !coverAll {
 				namesQuery := &pkgModels.NamesQuery{
-					Names:      names,
-					WithPublic: true,
+					Names:        names,
+					WithPublic:   true,
+					WithAuthOnly: true,
 				}
 				query.Keywords["names"] = namesQuery
 			}
