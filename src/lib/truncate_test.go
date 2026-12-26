@@ -15,7 +15,9 @@
 package lib
 
 import (
+	"strings"
 	"testing"
+	"unicode/utf8"
 
 	"github.com/stretchr/testify/assert"
 )
@@ -79,3 +81,17 @@ func TestTruncateUTF8(t *testing.T) {
 	assert.Equal("", TruncateUTF8("hello", -1))
 }
 
+func TestTruncateWithUserIDSuffix(t *testing.T) {
+	name := strings.Repeat("界", 85)
+	got := Truncate(name, "#7", 255)
+	assert.True(t, utf8.ValidString(got))
+	assert.Equal(t, strings.Repeat("界", 84)+"#7", got)
+
+	// 4-byte rune split by the cut
+	got = Truncate(strings.Repeat("🚀", 10), "#7", 30)
+	assert.True(t, utf8.ValidString(got))
+	assert.Equal(t, strings.Repeat("🚀", 7)+"#7", got)
+
+	// multi-byte string that fits is unchanged
+	assert.Equal(t, "界界#7", Truncate("界界", "#7", 255))
+}
