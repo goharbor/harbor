@@ -26,7 +26,12 @@ func Truncate(str, suffix string, n int) string {
 	if len(s) <= n {
 		return s
 	}
-	return s[:len(str)-(len(s)-n)] + suffix
+	// Cut back to a rune boundary so a multi-byte character is not split.
+	cut := len(str) - (len(s) - n)
+	for cut > 0 && !utf8.RuneStart(str[cut]) {
+		cut--
+	}
+	return str[:cut] + suffix
 }
 
 // TruncateUTF8 truncates s to at most maxLen bytes, ensuring that the truncation boundary
