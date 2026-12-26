@@ -17,6 +17,7 @@ package retry
 import (
 	"fmt"
 	"testing"
+	"testing/synctest"
 	"time"
 
 	"github.com/stretchr/testify/assert"
@@ -90,4 +91,19 @@ func TestRetry(t *testing.T) {
 	}
 	assert.Error(Retry(f4, InitialInterval(time.Second), MaxInterval(time.Second), Timeout(time.Second*5)))
 	assert.LessOrEqual(i, 3)
+}
+
+func TestRetryTimeoutDuringBackoff(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		start := time.Now()
+		attempts := 0
+		err := Retry(func() error {
+			attempts++
+			return fmt.Errorf("not ready")
+		}, InitialInterval(time.Second), MaxInterval(time.Second), Timeout(1500*time.Millisecond))
+
+		assert.EqualError(t, err, "retry timeout: not ready")
+		assert.Equal(t, 2, attempts)
+		assert.Equal(t, 1500*time.Millisecond, time.Since(start))
+	})
 }
