@@ -118,23 +118,24 @@ describe('functions in utils.ts should work', () => {
     });
 
     it('functions getPageSizeFromLocalStorage() and setPageSizeToLocalStorage() should work', () => {
-        let store = {};
-        spyOn(localStorage, 'getItem').and.callFake(key => {
-            return store[key];
-        });
-        spyOn(localStorage, 'setItem').and.callFake((key, value) => {
-            return (store[key] = value + '');
-        });
-        spyOn(localStorage, 'clear').and.callFake(() => {
-            store = {};
-        });
-        expect(getPageSizeFromLocalStorage(null)).toEqual(DEFAULT_PAGE_SIZE);
-        expect(getPageSizeFromLocalStorage('test', 99)).toEqual(99);
-        expect(getPageSizeFromLocalStorage('')).toEqual(DEFAULT_PAGE_SIZE);
-        setPageSizeToLocalStorage('test1', null);
-        expect(getPageSizeFromLocalStorage('test1')).toEqual(DEFAULT_PAGE_SIZE);
-        setPageSizeToLocalStorage('test1', 10);
-        expect(getPageSizeFromLocalStorage('test1')).toEqual(10);
+        const pageSizeKey = 'pageSize';
+        const original = localStorage.getItem(pageSizeKey);
+        localStorage.removeItem(pageSizeKey);
+        try {
+            expect(getPageSizeFromLocalStorage(null)).toEqual(DEFAULT_PAGE_SIZE);
+            expect(getPageSizeFromLocalStorage('test', 99)).toEqual(99);
+            expect(getPageSizeFromLocalStorage('')).toEqual(DEFAULT_PAGE_SIZE);
+            setPageSizeToLocalStorage('test1', null);
+            expect(getPageSizeFromLocalStorage('test1')).toEqual(DEFAULT_PAGE_SIZE);
+            setPageSizeToLocalStorage('test1', 10);
+            expect(getPageSizeFromLocalStorage('test1')).toEqual(10);
+        } finally {
+            if (original === null) {
+                localStorage.removeItem(pageSizeKey);
+            } else {
+                localStorage.setItem(pageSizeKey, original);
+            }
+        }
     });
 
     it('functions durationStr(distance: number) should work', () => {
