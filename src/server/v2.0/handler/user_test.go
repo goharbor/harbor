@@ -3,15 +3,22 @@ package handler
 import (
 	"context"
 	"fmt"
+	"net/http"
+	"net/http/httptest"
+	"strings"
 	"testing"
 
 	"github.com/stretchr/testify/assert"
+	"github.com/stretchr/testify/require"
 	"github.com/stretchr/testify/suite"
 
 	"github.com/goharbor/harbor/src/common"
 	commonmodels "github.com/goharbor/harbor/src/common/models"
+	"github.com/goharbor/harbor/src/common/security"
+	"github.com/goharbor/harbor/src/common/security/local"
 	"github.com/goharbor/harbor/src/server/v2.0/models"
 	"github.com/goharbor/harbor/src/server/v2.0/restapi"
+	securitytesting "github.com/goharbor/harbor/src/testing/common/security"
 	usertesting "github.com/goharbor/harbor/src/testing/controller/user"
 	"github.com/goharbor/harbor/src/testing/mock"
 	htesting "github.com/goharbor/harbor/src/testing/server/v2.0/handler"
@@ -137,6 +144,58 @@ func (uts *UserTestSuite) TestGetRandomSecret() {
 
 func TestUserTestSuite(t *testing.T) {
 	suite.Run(t, &UserTestSuite{})
+}
+
+func TestUserAPIAnonymousAccess(t *testing.T) {
+	h, _, err := restapi.HandlerAPI(restapi.Config{
+		UserAPI: &usersAPI{
+			ctl: &usertesting.Controller{},
+			getAuth: func(context.Context) (string, error) {
+				return common.DBAuth, nil
+			},
+		},
+	})
+	require.NoError(t, err)
+
+	tests := []struct {
+		name   string
+		method string
+		path   string
+		body   string
+	}{
+		{"get user", http.MethodGet, "/users/2", ""},
+		{"update profile", http.MethodPut, "/users/2", `{"email":"mike@example.com","realname":"mike"}`},
+		{"update password", http.MethodPut, "/users/2/password", `{"old_password":"Harbor12345","new_password":"Passw0rd"}`},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			req := httptest.NewRequest(tt.method, "/api/v2.0"+tt.path, strings.NewReader(tt.body))
+			req.Header.Set("Content-Type", "application/json")
+			req = req.WithContext(security.NewContext(req.Context(), local.NewSecurityContext(nil)))
+			rec := httptest.NewRecorder()
+
+			require.NotPanics(t, func() { h.ServeHTTP(rec, req) })
+			assert.Equal(t, http.StatusUnauthorized, rec.Code)
+		})
+	}
+}
+
+func Test_matchUserID(t *testing.T) {
+	tests := []struct {
+		name string
+		sctx security.Context
+		want bool
+	}{
+		{"own ID", local.NewSecurityContext(&commonmodels.User{UserID: 2}), true},
+		{"other ID", local.NewSecurityContext(&commonmodels.User{UserID: 3}), false},
+		{"anonymous", local.NewSecurityContext(nil), false},
+		{"non-local context", &securitytesting.Context{}, false},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			assert.Equal(t, tt.want, matchUserID(security.NewContext(context.Background(), tt.sctx), 2))
+		})
+	}
 }
 
 func Test_validateUserProfile(t *testing.T) {

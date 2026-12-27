@@ -430,7 +430,8 @@ func (u *usersAPI) requireModifiable(ctx context.Context, id int) error {
 func matchUserID(ctx context.Context, id int) bool {
 	sctx, _ := security.FromContext(ctx)
 	if localSCtx, ok := sctx.(*local.SecurityContext); ok {
-		return localSCtx.User().UserID == id
+		user := localSCtx.User()
+		return user != nil && user.UserID == id
 	}
 	return false
 }
