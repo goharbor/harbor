@@ -1,8 +1,31 @@
 FROM goharbor/photon:5.0-v2.14
 
-RUN tdnf install -y shadow >> /dev/null \
-    && groupadd -g 999 redis \
-    && useradd -u 999 -g 999 -c "Redis Database Server" -d /var/lib/redis -s /sbin/nologin -m redis
+# Terminate the final record so read sees it and new entries start on a new line.
+# Reserve GID 999 before package scripts can allocate it to utmp.
+RUN set -e; \
+    for file in /etc/group /etc/passwd; do \
+        while IFS= read -r line; do :; done < "$file"; \
+        if [ -n "$line" ]; then printf '\n' >> "$file"; fi; \
+    done; \
+    group_exists=false; \
+    while IFS=: read -r name password gid members; do \
+        case "$name:$gid" in \
+            redis:999) group_exists=true ;; \
+            redis:*|*:999) echo "Conflicting group: $name ($gid)" >&2; exit 1 ;; \
+        esac; \
+    done < /etc/group; \
+    if [ "$group_exists" = false ]; then echo 'redis:x:999:' >> /etc/group; fi; \
+    tdnf install -y shadow >> /dev/null; \
+    user_exists=false; \
+    while IFS=: read -r name password uid gid rest; do \
+        case "$name:$uid:$gid" in \
+            redis:999:999) user_exists=true ;; \
+            redis:*|*:999:*) echo "Conflicting user: $name ($uid:$gid)" >&2; exit 1 ;; \
+        esac; \
+    done < /etc/passwd; \
+    if [ "$user_exists" = false ]; then \
+        useradd -u 999 -g 999 -c "Redis Database Server" -d /var/lib/redis -s /sbin/nologin -m redis; \
+    fi
 # redis is no longer in the pinned photon-snapshot repo, so un-pin the
 # snapshot to install it. Pin 7.2.11, the version earlier releases shipped:
 # the unversioned "redis" package now resolves to Valkey.
