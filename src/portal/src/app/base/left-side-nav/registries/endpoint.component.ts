@@ -51,6 +51,8 @@ import { RegistryService } from '../../../../../ng-swagger-gen/services/registry
 import { ClrDatagridStateInterface } from '@clr/angular';
 import { Registry } from '../../../../../ng-swagger-gen/models/registry';
 
+const DEFAULT_REGISTRY_SORT = '-creation_time';
+
 @Component({
     selector: 'hbr-endpoint',
     templateUrl: './endpoint.component.html',
@@ -99,6 +101,7 @@ export class EndpointComponent implements OnInit, OnDestroy {
     );
     page: number = 1;
     total: number = 0;
+    private sort = DEFAULT_REGISTRY_SORT;
     constructor(
         private endpointService: RegistryService,
         private errorHandlerEntity: ErrorHandler,
@@ -134,12 +137,8 @@ export class EndpointComponent implements OnInit, OnDestroy {
                 this.pageSize
             );
         }
-        let sort: string;
-        if (state && state.sort && state.sort.by) {
-            sort = getSortingString(state);
-        } else {
-            // sort by creation_time desc by default
-            sort = `-creation_time`;
+        if (state) {
+            this.sort = getSortingString(state) ?? DEFAULT_REGISTRY_SORT;
         }
         this.loading = true;
         this.endpointService
@@ -147,7 +146,7 @@ export class EndpointComponent implements OnInit, OnDestroy {
                 q: q,
                 pageSize: this.pageSize,
                 page: this.page,
-                sort: sort,
+                sort: this.sort,
             })
             .pipe(
                 finalize(() => {

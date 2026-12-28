@@ -769,4 +769,226 @@ describe('EndpointComponent (inline template)', () => {
             fixture.nativeElement.querySelector('#destination_name');
         expect(nameInput).toBeTruthy();
     });
+
+    describe('registry sort retention', () => {
+        let list: jasmine.Spy;
+        const newestFirst = ['demo-a', 'demo-c', 'demo-b'];
+        const ascending = ['demo-a', 'demo-b', 'demo-c'];
+        const descending = ['demo-c', 'demo-b', 'demo-a'];
+        let singleRow: boolean;
+
+        const fixtures: Registry[] = ['demo-b', 'demo-c', 'demo-a'].map(
+            (name, index) => ({
+                id: 100 + index,
+                name,
+                type: 'harbor',
+                url: 'https://' + name + '.invalid',
+                credential: { type: 'basic' },
+                creation_time: '2026-01-0' + (index + 1) + 'T00:00:00Z',
+            })
+        );
+
+        async function settle() {
+            await fixture.whenStable();
+            fixture.detectChanges();
+            await fixture.whenStable();
+        }
+
+        function nameColumn(): HTMLElement {
+            return fixture.nativeElement.querySelector('clr-dg-column');
+        }
+
+        function rowNames(): string[] {
+            return Array.from(
+                fixture.nativeElement.querySelectorAll('clr-dg-row')
+            ).map((row: HTMLElement) =>
+                row.querySelector('clr-dg-cell').textContent.trim()
+            );
+        }
+
+        async function clickName() {
+            nameColumn()
+                .querySelector<HTMLButtonElement>(
+                    'button.datagrid-column-title'
+                )
+                .click();
+            await settle();
+        }
+
+        beforeEach(async () => {
+            await settle();
+            singleRow = false;
+            list = spyOn(
+                mockRegistryService,
+                'listRegistriesResponse'
+            ).and.callFake((params: RegistryService.ListRegistriesParams) => {
+                let rows = (singleRow ? fixtures.slice(0, 1) : fixtures).filter(
+                    row =>
+                        !params.q ||
+                        row.name.includes(params.q.replace('name=~', ''))
+                );
+                const reverse = params.sort.startsWith('-');
+                const field = reverse ? params.sort.slice(1) : params.sort;
+                rows = rows.slice().sort((a, b) => {
+                    const compared = String(a[field]).localeCompare(
+                        String(b[field])
+                    );
+                    return reverse ? -compared : compared;
+                });
+                const total = rows.length;
+                const start = (params.page - 1) * params.pageSize;
+                return of(
+                    new HttpResponse<Registry[]>({
+                        headers: new HttpHeaders({
+                            'x-total-count': String(total),
+                        }),
+                        body: rows.slice(start, start + params.pageSize),
+                    })
+                ).pipe(delay(0));
+            });
+            comp.page = 1;
+            comp.pageSize = 15;
+            // Track the mock's delayed response in Angular's stability checks.
+            fixture.ngZone.run(() => comp.retrieve());
+            await settle();
+            expect(rowNames()).toEqual(newestFirst);
+            expect(nameColumn().getAttribute('aria-sort')).toBe('none');
+            list.calls.reset();
+        });
+
+        function expectNewRequests(start: number, sort: string, q: string) {
+            const calls = list.calls.allArgs().slice(start);
+            expect(calls.length).toBeGreaterThan(0);
+            calls.forEach(args =>
+                expect(args[0]).toEqual(
+                    jasmine.objectContaining({ sort, q, page: 1, pageSize: 15 })
+                )
+            );
+        }
+
+        async function search(term: string) {
+            fixture.nativeElement
+                .querySelector('hbr-filter .search-btn')
+                .click();
+            await settle();
+            const input: HTMLInputElement =
+                fixture.nativeElement.querySelector('hbr-filter input');
+            input.value = term;
+            input.dispatchEvent(new Event('input', { bubbles: true }));
+            input.dispatchEvent(new KeyboardEvent('keyup', { key: 'o' }));
+            await settle();
+        }
+
+        it('preserves every request sort through refresh and search with one row', async () => {
+            singleRow = true;
+            await clickName();
+            await clickName();
+            const beforeRefresh = list.calls.count();
+            fixture.nativeElement.querySelector('.refresh-btn').click();
+            await settle();
+            expectNewRequests(beforeRefresh, '-name', '');
+            expect(rowNames()).toEqual(['demo-b']);
+            expect(nameColumn().getAttribute('aria-sort')).toBe('descending');
+            const beforeSearch = list.calls.count();
+            await search('demo');
+            expectNewRequests(beforeSearch, '-name', 'name=~demo');
+            expect(rowNames()).toEqual(['demo-b']);
+            expect(nameColumn().getAttribute('aria-sort')).toBe('descending');
+        });
+
+        it('keeps the default newest-first order when no sort is selected', async () => {
+            fixture.nativeElement.querySelector('.refresh-btn').click();
+            await settle();
+            expect(list.calls.mostRecent().args[0]).toEqual(
+                jasmine.objectContaining({
+                    page: 1,
+                    pageSize: 15,
+                    q: '',
+                    sort: '-creation_time',
+                })
+            );
+            expect(rowNames()).toEqual(newestFirst);
+            expect(nameColumn().getAttribute('aria-sort')).toBe('none');
+        });
+
+        it('returns to the default order when the user explicitly clears sorting', async () => {
+            await clickName();
+            await clickName();
+            await clickName();
+            expect(list.calls.mostRecent().args[0].sort).toBe('-creation_time');
+            expect(rowNames()).toEqual(newestFirst);
+            expect(nameColumn().getAttribute('aria-sort')).toBe('none');
+        });
+
+        for (const reverse of [false, true]) {
+            for (const action of ['refresh', 'search']) {
+                const direction = reverse ? 'descending' : 'ascending';
+                it(
+                    'keeps ' + direction + ' name order after ' + action,
+                    async () => {
+                        await clickName();
+                        if (reverse) {
+                            await clickName();
+                        }
+                        const expectedSort = reverse ? '-name' : 'name';
+                        const expectedRows = reverse ? descending : ascending;
+                        expect(list.calls.mostRecent().args[0].sort).toBe(
+                            expectedSort
+                        );
+                        expect(rowNames()).toEqual(expectedRows);
+                        expect(nameColumn().getAttribute('aria-sort')).toBe(
+                            direction
+                        );
+
+                        const baseline = list.calls.count();
+                        if (action === 'refresh') {
+                            fixture.nativeElement
+                                .querySelector('.refresh-btn')
+                                .click();
+                        } else {
+                            fixture.nativeElement
+                                .querySelector('hbr-filter .search-btn')
+                                .click();
+                            await settle();
+                            const input: HTMLInputElement =
+                                fixture.nativeElement.querySelector(
+                                    'hbr-filter input'
+                                );
+                            input.value = 'demo';
+                            input.dispatchEvent(
+                                new Event('input', { bubbles: true })
+                            );
+                            input.dispatchEvent(
+                                new KeyboardEvent('keyup', { key: 'o' })
+                            );
+                        }
+                        await settle();
+
+                        expectNewRequests(
+                            baseline,
+                            expectedSort,
+                            action === 'search' ? 'name=~demo' : ''
+                        );
+                        expect(
+                            nameColumn()
+                                .querySelector('.sort-icon')
+                                .getAttribute('direction')
+                        ).toBe(reverse ? 'down' : 'up');
+                        expect(list.calls.mostRecent().args[0]).toEqual(
+                            jasmine.objectContaining({
+                                page: 1,
+                                pageSize: 15,
+                                q: action === 'search' ? 'name=~demo' : '',
+                                sort: expectedSort,
+                            })
+                        );
+                        expect(nameColumn().getAttribute('aria-sort')).toBe(
+                            direction
+                        );
+                        expect(rowNames()).toEqual(expectedRows);
+                    }
+                );
+            }
+        }
+    });
 });
