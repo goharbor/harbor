@@ -302,7 +302,7 @@ func TestEncryptCredentialWithData(t *testing.T) {
 
 	err := encryptCredential(r)
 	require.NoError(t, err)
-	assert.True(t, strings.HasPrefix(r.AccessCredential, utils.EncryptHeaderV1), "Encrypted data should have encryption header")
+	assert.True(t, strings.HasPrefix(r.AccessCredential, utils.EncryptHeaderV2), "Encrypted data should have encryption header")
 	assert.NotEqual(t, "username:password", r.AccessCredential, "Credential should be encrypted")
 }
 
@@ -350,7 +350,7 @@ func TestEncryptDecryptCredentialRoundTrip(t *testing.T) {
 
 	err := encryptCredential(r)
 	require.NoError(t, err)
-	assert.True(t, strings.HasPrefix(r.AccessCredential, utils.EncryptHeaderV1))
+	assert.True(t, strings.HasPrefix(r.AccessCredential, utils.EncryptHeaderV2))
 
 	err = decryptCredential(r)
 	require.NoError(t, err)

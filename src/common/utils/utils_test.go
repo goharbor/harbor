@@ -15,6 +15,8 @@
 package utils
 
 import (
+	"crypto/aes"
+	"crypto/cipher"
 	"encoding/base64"
 	"net/http/httptest"
 	"reflect"
@@ -151,8 +153,8 @@ func TestReversibleEncrypt(t *testing.T) {
 	if encrypted == password {
 		t.Errorf("Encrypted password is identical to the original")
 	}
-	if !strings.HasPrefix(encrypted, EncryptHeaderV1) {
-		t.Errorf("Encrypted password does not have v1 header")
+	if !strings.HasPrefix(encrypted, EncryptHeaderV2) {
+		t.Errorf("Encrypted password does not have v2 header")
 	}
 	decrypted, err := ReversibleDecrypt(encrypted, key)
 	if err != nil {
@@ -170,6 +172,57 @@ func TestReversibleEncrypt(t *testing.T) {
 	if decrypted != password {
 		t.Errorf("decrypted password: %s, is not identical to original", decrypted)
 	}
+}
+
+func TestReversibleDecryptV2WrongKey(t *testing.T) {
+	key := "1234567890123456"
+	encrypted, err := ReversibleEncrypt("secret", key)
+	require.NoError(t, err)
+	require.True(t, strings.HasPrefix(encrypted, EncryptHeaderV2))
+
+	_, err = ReversibleDecrypt(encrypted, "6543210987654321")
+	assert.Error(t, err)
+}
+
+func TestReversibleDecryptV2Tampered(t *testing.T) {
+	key := "1234567890123456"
+	encrypted, err := ReversibleEncrypt("secret", key)
+	require.NoError(t, err)
+
+	raw, err := base64.StdEncoding.DecodeString(strings.TrimPrefix(encrypted, EncryptHeaderV2))
+	require.NoError(t, err)
+	require.NotEmpty(t, raw)
+	raw[len(raw)-1] ^= 0xff
+	tampered := EncryptHeaderV2 + base64.StdEncoding.EncodeToString(raw)
+
+	_, err = ReversibleDecrypt(tampered, key)
+	assert.Error(t, err)
+}
+
+func TestReversibleDecryptLegacyV1(t *testing.T) {
+	key := "1234567890123456"
+	plain := "legacy-secret"
+
+	block, err := aes.NewCipher([]byte(key))
+	require.NoError(t, err)
+	iv := make([]byte, aes.BlockSize)
+	cipherText := make([]byte, aes.BlockSize+len(plain))
+	copy(cipherText, iv)
+	cipher.NewCFBEncrypter(block, iv).XORKeyStream(cipherText[aes.BlockSize:], []byte(plain))
+	legacy := EncryptHeaderV1 + base64.StdEncoding.EncodeToString(cipherText)
+
+	decrypted, err := ReversibleDecrypt(legacy, key)
+	require.NoError(t, err)
+	assert.Equal(t, plain, decrypted)
+}
+
+func TestReversibleEncryptEmpty(t *testing.T) {
+	key := "1234567890123456"
+	encrypted, err := ReversibleEncrypt("", key)
+	require.NoError(t, err)
+	decrypted, err := ReversibleDecrypt(encrypted, key)
+	require.NoError(t, err)
+	assert.Equal(t, "", decrypted)
 }
 
 func TestGenerateRandomString(t *testing.T) {
