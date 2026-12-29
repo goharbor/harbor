@@ -366,6 +366,12 @@ external_database:
     ssl_mode: {{ external_database.harbor.ssl_mode }}
     max_idle_conns: {{ external_database.harbor.max_idle_conns}}
     max_open_conns: {{ external_database.harbor.max_open_conns}}
+    {% if external_database.harbor.conn_max_lifetime is defined %}
+    conn_max_lifetime: {{ external_database.harbor.conn_max_lifetime | tojson }}
+    {% endif %}
+    {% if external_database.harbor.conn_max_idle_time is defined %}
+    conn_max_idle_time: {{ external_database.harbor.conn_max_idle_time | tojson }}
+    {% endif %}
 {% else %}
 # Uncomment external_database if using external database.
 # external_database:
