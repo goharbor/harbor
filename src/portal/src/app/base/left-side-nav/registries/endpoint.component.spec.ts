@@ -628,6 +628,7 @@ describe('EndpointComponent (inline template)', () => {
     let mockAdapters = ['harbor', 'docker hub'];
     let comp: EndpointComponent;
     let fixture: ComponentFixture<EndpointComponent>;
+    let originalPageSize: string | null;
     const mockAppConfigService = {
         getConfig: () => {
             return {
@@ -702,6 +703,8 @@ describe('EndpointComponent (inline template)', () => {
         },
     };
     beforeEach(() => {
+        // Initial grid events can persist the shared page-size preference.
+        originalPageSize = localStorage.getItem('pageSize');
         TestBed.configureTestingModule({
             imports: [SharedTestingModule],
             declarations: [CreateEditEndpointComponent, EndpointComponent],
@@ -721,6 +724,18 @@ describe('EndpointComponent (inline template)', () => {
         fixture = TestBed.createComponent(EndpointComponent);
         comp = fixture.componentInstance;
         fixture.autoDetectChanges(true);
+    });
+
+    afterEach(() => {
+        try {
+            fixture?.destroy();
+        } finally {
+            if (originalPageSize === null) {
+                localStorage.removeItem('pageSize');
+            } else {
+                localStorage.setItem('pageSize', originalPageSize);
+            }
+        }
     });
 
     it('should retrieve endpoint data', async () => {
