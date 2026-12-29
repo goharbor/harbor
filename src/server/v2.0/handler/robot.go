@@ -260,8 +260,6 @@ func (rAPI *robotAPI) UpdateRobot(ctx context.Context, params operation.UpdateRo
 
 	if !r.Editable {
 		err = errors.DeniedError(nil).WithMessage("editing of legacy robot is not allowed")
-	} else if len(r.Permissions) == 0 && len(params.Robot.Permissions) == 0 {
-		err = rAPI.updateRobotWithoutPermissions(ctx, params.Robot, r)
 	} else {
 		err = rAPI.updateV2Robot(ctx, params, r)
 	}
@@ -270,23 +268,6 @@ func (rAPI *robotAPI) UpdateRobot(ctx context.Context, params operation.UpdateRo
 	}
 
 	return operation.NewUpdateRobotOK()
-}
-
-// Migrations and deleted projects can leave a robot without permissions. Its
-// secret still works, so it must be possible to disable the robot as it is.
-func (rAPI *robotAPI) updateRobotWithoutPermissions(ctx context.Context, in *models.Robot, r *robot.Robot) error {
-	if err := rAPI.requireAccess(ctx, r, rbac.ActionUpdate); err != nil {
-		return err
-	}
-	if in.Level != r.Level || in.Name != r.Name {
-		return errors.BadRequestError(nil).WithMessage("cannot update the level or name of robot")
-	}
-	if in.Duration != nil && *in.Duration != r.Duration {
-		return errors.BadRequestError(nil).WithMessage("cannot update the duration of a robot without permissions")
-	}
-	r.Description = in.Description
-	r.Disabled = in.Disable
-	return rAPI.robotCtl.Update(ctx, r, &robot.Option{WithPermission: false})
 }
 
 func (rAPI *robotAPI) RefreshSec(ctx context.Context, params operation.RefreshSecParams) middleware.Responder {

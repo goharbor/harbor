@@ -76,7 +76,8 @@
                                 selectedRows.length === 1 &&
                                 selectedRows[0].disable
                             ) ||
-                            !selectedRows[0].editable
+                            !selectedRows[0].editable ||
+                            !selectedRows[0].permissions?.length
                         ">
                         <clr-icon size="16" shape="success-standard"></clr-icon
                         >&nbsp;
@@ -97,7 +98,8 @@
                                 selectedRows.length === 1 &&
                                 !selectedRows[0].disable
                             ) ||
-                            !selectedRows[0].editable
+                            !selectedRows[0].editable ||
+                            !selectedRows[0].permissions?.length
                         ">
                         <clr-icon size="16" shape="ban"></clr-icon>&nbsp;
                         <span id="distribution-disable">{{
