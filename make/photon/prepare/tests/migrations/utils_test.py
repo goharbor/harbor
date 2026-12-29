@@ -1,4 +1,5 @@
 import pytest
+import yaml
 import importlib
 
 from utils.migration import search, MigratioNotFound
@@ -76,3 +77,32 @@ def test_search_success_multi_downversion(mock_import_module_with_success_multi_
     print(migration_path)
     assert migration_path[0].revision == '1.10.2'
     assert migration_path[1].revision == '2.0.0'
+
+
+@pytest.mark.parametrize("version", range(8, 17))
+@pytest.mark.parametrize("durations", [
+    {},
+    {"conn_max_lifetime": "15m"},
+    {"conn_max_idle_time": "45s"},
+    {"conn_max_lifetime": "0", "conn_max_idle_time": "0"},
+    {"conn_max_lifetime": "1h30m", "conn_max_idle_time": 0},
+])
+def test_migrate_external_db_connection_durations(tmp_path, version, durations):
+    db = {
+        "host": "db.example.org", "port": 5432, "db_name": "registry",
+        "username": "harbor", "password": "example", "ssl_mode": "require",
+        "max_idle_conns": 10, "max_open_conns": 50, **durations,
+    }
+    config = {"hostname": "harbor.example.org", "external_database": {"harbor": db}}
+    if version == 8:
+        # The 2.8 template still requires both Notary databases.
+        config["external_database"].update(notary_signer=db, notary_server=db)
+    source = tmp_path / "input.yml"
+    target = tmp_path / "output.yml"
+    source.write_text(yaml.safe_dump(config))
+
+    migration, = search(f"2.{version - 1}.0", f"2.{version}.0")
+    migration.migrate(source, target)
+
+    result = yaml.safe_load(target.read_text())
+    assert result["external_database"]["harbor"] == db
