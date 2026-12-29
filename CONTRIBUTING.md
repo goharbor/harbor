@@ -367,11 +367,7 @@ Check the CI results for your pull request and investigate any failures caused b
 1. For Go changes, the `UTTEST` job in the [GitHub Actions CI workflow](.github/workflows/CI.yml) runs
    `make go_check`, including `golangci-lint`, then runs the Go unit tests with race detection and coverage.
    Review the coverage report and add tests for uncovered code.
-2. In the drone CI, the E2E test will be triggered against the pull request. Also, the source code will be checked via `gosec`, and the result is stored in google storage for later analysis. The pipeline is about to build and install harbor from source code, then to run four very basic E2E tests to validate the basic functionalities of Harbor, like:
-* Registry Basic Verification, to validate that the image can be pulled and pushed successfully.
-* Trivy Basic Verification, to validate that the image can be scanned successfully.
-* Notary Basic Verification, to validate that the image can be signed successfully.
-* Ldap Basic Verification, to validate that Harbor can work in LDAP environment.
+2. The `APITEST_*` jobs run end-to-end API tests. The `OFFLINE` job builds the online and offline installers.
 
 ### Push and Create PR
 When ready for review, push your branch to your fork repository on `github.com`:
