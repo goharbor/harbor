@@ -174,10 +174,10 @@
                 <clr-dg-cell>
                     <robot-permissions-panel
                         [mode]="PermissionSelectPanelModes.MODAL"
-                        [permissionsModel]="r.permissions[0].access"
-                        [candidatePermissions]="r.permissions[0].access">
+                        [permissionsModel]="r.permissions[0]?.access"
+                        [candidatePermissions]="r.permissions[0]?.access">
                         <button class="btn btn-link btn-sm m-0 p-0" modal>
-                            {{ r.permissions[0]?.access?.length }}
+                            {{ r.permissions[0]?.access?.length ?? 0 }}
                             {{ 'SYSTEM_ROBOT.PERMISSIONS' | translate }}
                             <clr-icon
                                 class="icon"

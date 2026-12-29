@@ -190,4 +190,19 @@ describe('RobotAccountComponent', () => {
         const rows = fixture.nativeElement.querySelectorAll('clr-dg-row');
         expect(rows.length).toEqual(3);
     });
+    it('should render a robot without permissions', async () => {
+        await fixture.whenStable();
+        component.robots = [
+            robot1,
+            { ...robot2, name: 'no-permissions', permissions: [] },
+            robot3,
+        ];
+        fixture.detectChanges();
+        const rows = fixture.nativeElement.querySelectorAll('clr-dg-row');
+        expect(rows.length).toEqual(3);
+        expect(rows[1].textContent).toContain('no-permissions');
+        expect(
+            rows[1].querySelector('robot-permissions-panel').textContent
+        ).toContain('0');
+    });
 });
