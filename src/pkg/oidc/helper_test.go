@@ -15,7 +15,16 @@
 package oidc
 
 import (
+	"crypto"
+	"crypto/rand"
+	"crypto/rsa"
+	"crypto/sha256"
+	"encoding/base64"
 	"encoding/json"
+	"fmt"
+	"math/big"
+	"net/http"
+	"net/http/httptest"
 	"net/url"
 	"os"
 	"strings"
@@ -23,6 +32,7 @@ import (
 	"time"
 
 	"github.com/stretchr/testify/assert"
+	"github.com/stretchr/testify/require"
 
 	"github.com/goharbor/harbor/src/common"
 	"github.com/goharbor/harbor/src/common/models"
@@ -570,4 +580,79 @@ func Test_filterGroup(t *testing.T) {
 			assert.Equalf(t, tt.want, filterGroup(tt.args.groupNames, tt.args.filter), "filterGroup(%v, %v)", tt.args.groupNames, tt.args.filter)
 		})
 	}
+}
+
+// TestVerifyTokenWithUnsupportedKeyInJWKS makes sure VerifyToken still accepts
+// a token signed with a supported key when the provider's JWKS also publishes
+// keys this library cannot parse: an unknown kty, and an AKP (RFC 9964) member
+// that only borrows the ML-DSA-44 shape. Its "pub" is a placeholder, not a real
+// public key, so the test relies on the member being of a type the library does
+// not know.
+func TestVerifyTokenWithUnsupportedKeyInJWKS(t *testing.T) {
+	key, err := rsa.GenerateKey(rand.Reader, 2048)
+	require.NoError(t, err)
+
+	var issuer string
+	mux := http.NewServeMux()
+	mux.HandleFunc("/.well-known/openid-configuration", func(w http.ResponseWriter, _ *http.Request) {
+		w.Header().Set("Content-Type", "application/json")
+		fmt.Fprintf(w, `{"issuer":%q,"jwks_uri":%q,"authorization_endpoint":%q,"token_endpoint":%q}`,
+			issuer, issuer+"/keys", issuer+"/auth", issuer+"/token")
+	})
+	mux.HandleFunc("/keys", func(w http.ResponseWriter, _ *http.Request) {
+		w.Header().Set("Content-Type", "application/json")
+		e := base64.RawURLEncoding.EncodeToString(big.NewInt(int64(key.E)).Bytes())
+		n := base64.RawURLEncoding.EncodeToString(key.N.Bytes())
+		fmt.Fprintf(w, `{"keys":[`+
+			`{"kty":"AKP","alg":"ML-DSA-44","kid":"pq","pub":"AAAA"},`+
+			`{"kty":"made-up","kid":"unknown"},`+
+			`{"kty":"RSA","alg":"RS256","use":"sig","kid":"rsa","n":%q,"e":%q}]}`, n, e)
+	})
+	srv := httptest.NewServer(mux)
+	defer srv.Close()
+	issuer = srv.URL
+
+	segment := func(v any) string {
+		b, err := json.Marshal(v)
+		require.NoError(t, err)
+		return base64.RawURLEncoding.EncodeToString(b)
+	}
+	signingInput := segment(map[string]string{"alg": "RS256", "kid": "rsa", "typ": "JWT"}) + "." +
+		segment(map[string]any{
+			"iss": issuer,
+			"sub": "user",
+			"aud": "client",
+			"exp": time.Now().Add(time.Hour).Unix(),
+		})
+	digest := sha256.Sum256([]byte(signingInput))
+	sig, err := rsa.SignPKCS1v15(rand.Reader, key, crypto.SHA256, digest[:])
+	require.NoError(t, err)
+	rawToken := signingInput + "." + base64.RawURLEncoding.EncodeToString(sig)
+
+	// Point Harbor's OIDC settings at the test provider and start from a fresh
+	// provider cache, then put both back for the other tests in this package.
+	ctx := orm.Context()
+	setConf := func(endpoint string) {
+		require.NoError(t, config.GetCfgManager(ctx).UpdateConfig(ctx, map[string]any{
+			common.OIDCName:         "test",
+			common.OIDCEndpoint:     endpoint,
+			common.OIDCVerifyCert:   "true",
+			common.OIDCScope:        "openid, profile, offline_access",
+			common.OIDCCLientID:     "client",
+			common.OIDCClientSecret: "secret",
+			common.ExtEndpoint:      "https://harbor.test",
+		}))
+	}
+	oldProvider := provider
+	provider = &providerHelper{}
+	setConf(issuer)
+	t.Cleanup(func() {
+		setConf("https://accounts.google.com")
+		provider = oldProvider
+	})
+
+	idToken, err := VerifyToken(ctx, rawToken)
+	require.NoError(t, err)
+	assert.Equal(t, "user", idToken.Subject)
+	assert.Equal(t, issuer, idToken.Issuer)
 }
