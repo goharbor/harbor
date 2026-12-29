@@ -22,6 +22,7 @@ import (
 	"github.com/stretchr/testify/suite"
 
 	"github.com/goharbor/harbor/src/lib/errors"
+	"github.com/goharbor/harbor/src/lib/orm"
 	"github.com/goharbor/harbor/src/lib/q"
 	"github.com/goharbor/harbor/src/pkg/blob/models"
 	htesting "github.com/goharbor/harbor/src/testing"
@@ -335,8 +336,8 @@ func (suite *DaoTestSuite) TestFindBlobsShouldUnassociatedWithProjectBatching() 
 		defer suite.ExecSQL(`DELETE FROM artifact WHERE project_id = ?`, projectID)
 
 		// Create blobs with a mix of associated and unassociated.
-		// Span multiple query batches with a partial final batch.
-		const total = 205
+		// Exceed PostgreSQL's first five custom plans, with a partial final batch.
+		const total = 605
 		const associated = 101
 		var ol q.OrList
 		var unassociated []string
@@ -367,6 +368,51 @@ func (suite *DaoTestSuite) TestFindBlobsShouldUnassociatedWithProjectBatching() 
 		}
 		suite.ElementsMatch(unassociated, resultDigests)
 	})
+}
+
+func (suite *DaoTestSuite) TestFindBlobsShouldUnassociatedWithProjectCustomPlans() {
+	// Pin a connection so prepared-statement counters are comparable. Start with
+	// forced generic plans to make this regression independent of planner costs.
+	err := orm.WithTransaction(func(ctx context.Context) error {
+		o, err := orm.FromContext(ctx)
+		if err != nil {
+			return err
+		}
+		_, err = o.Raw("SET LOCAL plan_cache_mode = force_generic_plan").Exec()
+		if err != nil {
+			return err
+		}
+		const counters = `SELECT COALESCE(SUM(custom_plans), 0)::bigint,
+    COALESCE(SUM(generic_plans), 0)::bigint
+    FROM pg_prepared_statements
+    WHERE statement LIKE 'SELECT $1::text AS digest_blob WHERE EXISTS (%'`
+		var customBefore, genericBefore int64
+		err = o.Raw(counters).QueryRow(&customBefore, &genericBefore)
+		if err != nil {
+			return err
+		}
+
+		// Six full batches share the same SQL; the final batch has a different size.
+		blobs := make([]*models.Blob, 605)
+		for i := range blobs {
+			blobs[i] = &models.Blob{Digest: suite.DigestString()}
+		}
+		results, err := suite.dao.FindBlobsShouldUnassociatedWithProject(ctx, -1, blobs)
+		if err != nil {
+			return err
+		}
+		suite.Equal(blobs, results)
+
+		var customAfter, genericAfter int64
+		err = o.Raw(counters).QueryRow(&customAfter, &genericAfter)
+		if err != nil {
+			return err
+		}
+		suite.Equal(int64(7), customAfter-customBefore, "all batches must use custom plans")
+		suite.Equal(genericBefore, genericAfter, "no batch should use a generic plan")
+		return nil
+	})(suite.Context())
+	suite.Require().NoError(err)
 }
 
 func (suite *DaoTestSuite) TestFindBlobsShouldUnassociatedWithProjectScope() {

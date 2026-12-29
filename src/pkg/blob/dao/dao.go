@@ -242,11 +242,6 @@ func (d *dao) FindBlobsShouldUnassociatedWithProject(ctx context.Context, projec
 		return nil, nil
 	}
 
-	o, err := orm.FromContext(ctx)
-	if err != nil {
-		return nil, err
-	}
-
 	// Give each digest an independent EXISTS so PostgreSQL can use its frequency
 	// statistics to choose the join order. A correlated VALUES batch hides this
 	// selectivity and can scan every reference to a common blob for a small project.
@@ -258,22 +253,38 @@ func (d *dao) FindBlobsShouldUnassociatedWithProject(ctx context.Context, projec
 	// Bound planning work and parameter count while avoiding a round trip per blob.
 	const batchSize = 100
 	shouldAssociated := make(map[string]bool)
-	for start := 0; start < len(blobs); start += batchSize {
-		batch := blobs[start:min(start+batchSize, len(blobs))]
-		queries := make([]string, 0, len(batch))
-		params := make([]any, 0, len(batch)*3)
-		for _, blob := range batch {
-			queries = append(queries, lookup)
-			params = append(params, blob.Digest, projectID, blob.Digest)
+	err := orm.WithTransaction(func(ctx context.Context) error {
+		o, err := orm.FromContext(ctx)
+		if err != nil {
+			return err
 		}
+		// pgx caches identical batch statements. PostgreSQL can switch to a generic
+		// plan after five executions, losing the per-digest selectivity above.
+		// Keep custom plans for every batch, scoped to this transaction.
+		if _, err := o.Raw("SET LOCAL plan_cache_mode = force_custom_plan").Exec(); err != nil {
+			return err
+		}
+		for start := 0; start < len(blobs); start += batchSize {
+			batch := blobs[start:min(start+batchSize, len(blobs))]
+			queries := make([]string, 0, len(batch))
+			params := make([]any, 0, len(batch)*3)
+			for _, blob := range batch {
+				queries = append(queries, lookup)
+				params = append(params, blob.Digest, projectID, blob.Digest)
+			}
 
-		var digests []string
-		if _, err := o.Raw(strings.Join(queries, " UNION ALL "), params...).QueryRows(&digests); err != nil {
-			return nil, err
+			var digests []string
+			if _, err := o.Raw(strings.Join(queries, " UNION ALL "), params...).QueryRows(&digests); err != nil {
+				return err
+			}
+			for _, digest := range digests {
+				shouldAssociated[digest] = true
+			}
 		}
-		for _, digest := range digests {
-			shouldAssociated[digest] = true
-		}
+		return nil
+	})(ctx)
+	if err != nil {
+		return nil, err
 	}
 
 	var results []*models.Blob
