@@ -83,4 +83,77 @@ describe('ProjectDefaultService', () => {
         expect(req.request.params.get('q')).toBeNull();
         req.flush([]);
     });
+
+    it('should pass the access level through when updating the project policy', () => {
+        const policy = {
+            Public: 'auth_only',
+            ContentTrust: false,
+            ContentTrustCosign: false,
+            PreventVulImg: false,
+            PreventVulImgSeverity: 'low',
+            ScanImgOnPush: false,
+            GenerateSbomOnPush: false,
+            ProxyCacheEnabled: false,
+            RegistryId: null,
+            ProxySpeedKb: -1,
+            MaxUpstreamConn: -1,
+            ProxyCacheLocalOnNotFound: false,
+            ProxyReferrerAPI: false,
+            ProxyCacheFilterPattern: null,
+            ProxyCacheFilterKind: 'doublestar',
+        } as any;
+        service.updateProjectPolicy(1, policy, 'true', {}).subscribe();
+
+        const req = httpMock.expectOne(
+            request => request.url.indexOf('/projects/1') >= 0
+        );
+        expect(req.request.method).toEqual('PUT');
+        expect(req.request.body.metadata.public).toEqual('auth_only');
+        req.flush({});
+    });
+
+    it('should send the access level as-is when creating a project', () => {
+        service
+            .createProject('my-project', { public: 'auth_only' }, -1, 0)
+            .subscribe();
+
+        const req = httpMock.expectOne(
+            request => request.url.indexOf('/projects') >= 0
+        );
+        expect(req.request.method).toEqual('POST');
+        const body =
+            typeof req.request.body === 'string'
+                ? JSON.parse(req.request.body)
+                : req.request.body;
+        expect(body.metadata.public).toEqual('auth_only');
+        req.flush({});
+    });
+
+    it('should map a boolean public flag when creating a project', () => {
+        service
+            .createProject('my-project', { public: true }, -1, 0)
+            .subscribe();
+        let req = httpMock.expectOne(
+            request => request.url.indexOf('/projects') >= 0
+        );
+        let body =
+            typeof req.request.body === 'string'
+                ? JSON.parse(req.request.body)
+                : req.request.body;
+        expect(body.metadata.public).toEqual('true');
+        req.flush({});
+
+        service
+            .createProject('my-project', { public: false }, -1, 0)
+            .subscribe();
+        req = httpMock.expectOne(
+            request => request.url.indexOf('/projects') >= 0
+        );
+        body =
+            typeof req.request.body === 'string'
+                ? JSON.parse(req.request.body)
+                : req.request.body;
+        expect(body.metadata.public).toEqual('false');
+        req.flush({});
+    });
 });
