@@ -12,6 +12,7 @@ import (
 	"github.com/goharbor/harbor/src/common/security"
 	"github.com/goharbor/harbor/src/common/utils/test"
 	"github.com/goharbor/harbor/src/lib/config"
+	"github.com/goharbor/harbor/src/lib/errors"
 	"github.com/goharbor/harbor/src/lib/q"
 	_ "github.com/goharbor/harbor/src/pkg/config/inmemory"
 	"github.com/goharbor/harbor/src/pkg/permission/types"
@@ -160,6 +161,20 @@ func (suite *ControllerTestSuite) TestDelete() {
 
 	err := c.Delete(ctx, int64(1))
 	suite.Nil(err)
+}
+
+func (suite *ControllerTestSuite) TestDeleteWithoutPermissions() {
+	rbacMgr := &rbac.Manager{}
+	robotMgr := &robot.Manager{}
+	c := controller{robotMgr: robotMgr, rbacMgr: rbacMgr, proMgr: &project.Manager{}}
+
+	robotMgr.On("Get", mock.Anything, mock.Anything).Return(&model.Robot{Name: "library+test", ProjectID: 1}, nil)
+	robotMgr.On("Delete", mock.Anything, mock.Anything).Return(nil)
+	rbacMgr.On("DeletePermissionsByRole", mock.Anything, mock.Anything, mock.Anything).Return(errors.NotFoundError(nil)).Once()
+	suite.NoError(c.Delete(context.TODO(), 1))
+
+	rbacMgr.On("DeletePermissionsByRole", mock.Anything, mock.Anything, mock.Anything).Return(errors.New("db down")).Once()
+	suite.Error(c.Delete(context.TODO(), 1))
 }
 
 func (suite *ControllerTestSuite) TestUpdate() {
