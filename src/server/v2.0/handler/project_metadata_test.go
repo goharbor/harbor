@@ -337,3 +337,40 @@ func TestDeleteProjectMetadata(t *testing.T) {
 	assert.True(t, ok, "expected OK responder when deleting other key than proxy_cache_filter_kind")
 	assert.True(t, calledDeleteOther)
 }
+
+// TestValidatePublicMetadata verifies the tri-state handling of the public
+// metadata in the per-key metadata API: "auth_only" is preserved as-is so the
+// project stays internal, booleans are normalized, and other values are
+// rejected.
+func TestValidatePublicMetadata(t *testing.T) {
+	fakeCtl := &fakeMetadataController{}
+	fakeProCtl := &fakeProjectController{}
+	api := &projectMetadataAPI{
+		ctl:    fakeCtl,
+		proCtl: fakeProCtl,
+	}
+
+	// "auth_only" is kept as-is
+	result, err := api.validate(context.TODO(), int64(1), map[string]string{proModels.ProMetaPublic: proModels.ProjectAuthOnly})
+	assert.NoError(t, err)
+	assert.NotNil(t, result)
+	assert.Equal(t, proModels.ProjectAuthOnly, result[proModels.ProMetaPublic])
+
+	// boolean values are normalized through ParseBool
+	for _, value := range []string{"true", "TRUE", "1"} {
+		result, err = api.validate(context.TODO(), int64(1), map[string]string{proModels.ProMetaPublic: value})
+		assert.NoError(t, err, value)
+		assert.Equal(t, "true", result[proModels.ProMetaPublic], value)
+	}
+	for _, value := range []string{"false", "False", "0"} {
+		result, err = api.validate(context.TODO(), int64(1), map[string]string{proModels.ProMetaPublic: value})
+		assert.NoError(t, err, value)
+		assert.Equal(t, "false", result[proModels.ProMetaPublic], value)
+	}
+
+	// anything else is rejected
+	for _, value := range []string{"auth-only", "internal", "yes"} {
+		_, err = api.validate(context.TODO(), int64(1), map[string]string{proModels.ProMetaPublic: value})
+		assert.Error(t, err, value)
+	}
+}

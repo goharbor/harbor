@@ -118,27 +118,42 @@ func TestHandlePushArtifact_PropagatesAccessLevel(t *testing.T) {
 }
 
 func TestHandleCreateTag_PropagatesAccessLevel(t *testing.T) {
-	originalProjectCtl := project.Ctl
-	originalReplicationCtl := replicationctl.Ctl
-	defer func() {
-		project.Ctl = originalProjectCtl
-		replicationctl.Ctl = originalReplicationCtl
-	}()
+	cases := []struct {
+		name       string
+		metadata   map[string]string
+		wantPublic string
+	}{
+		{"public project", map[string]string{"public": "true"}, "true"},
+		{"private project", map[string]string{"public": "false"}, "false"},
+		{"auth_only project", map[string]string{"public": "auth_only"}, "auth_only"},
+		{"missing metadata defaults to false", map[string]string{}, "false"},
+	}
 
-	projectCtl := &projecttesting.Controller{}
-	projectCtl.On("Get", mock.Anything, mock.Anything, mock.Anything).
-		Return(&proModels.Project{ProjectID: 1, Metadata: map[string]string{"public": "auth_only"}}, nil).Once()
-	project.Ctl = projectCtl
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			originalProjectCtl := project.Ctl
+			originalReplicationCtl := replicationctl.Ctl
+			defer func() {
+				project.Ctl = originalProjectCtl
+				replicationctl.Ctl = originalReplicationCtl
+			}()
 
-	replicationctl.Ctl = setupAlwaysMatchPolicy(t, "auth_only")
+			projectCtl := &projecttesting.Controller{}
+			projectCtl.On("Get", mock.Anything, mock.Anything, mock.Anything).
+				Return(&proModels.Project{ProjectID: 1, Metadata: tc.metadata}, nil).Once()
+			project.Ctl = projectCtl
 
-	h := &Handler{}
-	err := h.Handle(context.Background(), &event.CreateTagEvent{
-		Repository:       "library/hello-world",
-		Tag:              "latest",
-		AttachedArtifact: &pkgartifact.Artifact{ProjectID: 1, Type: "IMAGE", Digest: "sha256:abc"},
-	})
-	require.NoError(t, err)
+			replicationctl.Ctl = setupAlwaysMatchPolicy(t, tc.wantPublic)
 
-	projectCtl.AssertExpectations(t)
+			h := &Handler{}
+			err := h.Handle(context.Background(), &event.CreateTagEvent{
+				Repository:       "library/hello-world",
+				Tag:              "latest",
+				AttachedArtifact: &pkgartifact.Artifact{ProjectID: 1, Type: "IMAGE", Digest: "sha256:abc"},
+			})
+			require.NoError(t, err)
+
+			projectCtl.AssertExpectations(t)
+		})
+	}
 }

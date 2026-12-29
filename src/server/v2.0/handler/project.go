@@ -480,10 +480,9 @@ func (a *projectAPI) ListProjects(ctx context.Context, params operation.ListProj
 	// FilterByPublic) applies unchanged. Filtering directly on
 	// metadata.public (e.g. q=public=auth_only) stays supported as an alias.
 	if vis, ok := query.Keywords["visibility"]; ok {
-		s, isStr := vis.(string)
-		if !isStr {
-			return a.SendError(ctx, errors.BadRequestError(nil).WithMessage("visibility must be a string"))
-		}
+		// an exact match always parses to a string; anything else fails the
+		// validation below, keeping the filter strict
+		s, _ := vis.(string)
 		pub, valid := pkgModels.PublicValueForVisibility(s)
 		if !valid {
 			return a.SendError(ctx, errors.BadRequestError(nil).WithMessagef("visibility should only be 'private', 'internal' or 'public', but got: '%s'", s))

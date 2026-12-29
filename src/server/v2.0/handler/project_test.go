@@ -419,6 +419,17 @@ func (suite *ProjectTestSuite) TestUpdateProjectVisibility() {
 		suite.NoError(err)
 		suite.Equal(400, res.StatusCode)
 	}
+
+	{
+		// an invalid metadata.public value is rejected
+		mock.OnAnything(suite.projectCtl, "Get").Return(suite.project, nil).Once()
+
+		res, err := suite.PutJSON("/projects/1", map[string]any{
+			"metadata": map[string]any{"public": "invalid"},
+		})
+		suite.NoError(err)
+		suite.Equal(400, res.StatusCode)
+	}
 }
 
 func TestProjectTestSuite(t *testing.T) {

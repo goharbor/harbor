@@ -1,8 +1,10 @@
 package handler
 
 import (
+	"net/http"
 	"testing"
 
+	"github.com/pkg/errors"
 	testifymock "github.com/stretchr/testify/mock"
 	"github.com/stretchr/testify/suite"
 
@@ -106,4 +108,27 @@ func (suite *StatisticsTestSuite) TestGetStatisticWithAuthOnly() {
 }
 func TestStatisticsSuite(t *testing.T) {
 	suite.Run(t, &StatisticsTestSuite{})
+}
+
+// TestGetStatisticAuthOnlyCountError verifies that a failure while counting
+// auth_only projects short-circuits the statistics response with an error
+// instead of reporting incomplete numbers.
+func (suite *StatisticsTestSuite) TestGetStatisticAuthOnlyCountError() {
+	// Clear expectations accumulated by the previous tests so the mocks below
+	// are matched deterministically.
+	suite.projectCtl.ExpectedCalls = nil
+	suite.repoCtl.ExpectedCalls = nil
+	suite.blobCtl.ExpectedCalls = nil
+	suite.sysArtifactMgr.ExpectedCalls = nil
+
+	projects := make([]*models.Project, 0)
+	suite.projectCtl.On("List", mock.Anything, mock.Anything, mock.Anything).Return(projects, nil)
+	suite.projectCtl.On("Count", mock.Anything, testifymock.MatchedBy(isAuthOnlyQuery)).
+		Return(int64(0), errors.New("count auth_only projects failed"))
+
+	suite.Security.On("IsAuthenticated").Return(true)
+
+	res, err := suite.GetJSON("/statistics", nil)
+	suite.NoError(err)
+	suite.Equal(http.StatusInternalServerError, res.StatusCode)
 }
