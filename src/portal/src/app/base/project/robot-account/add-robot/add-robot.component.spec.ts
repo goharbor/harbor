@@ -55,6 +55,22 @@ describe('AddRobotComponent', () => {
         fixture.detectChanges();
     });
 
+    it('should edit a robot without permissions', () => {
+        component.resetForEdit({
+            id: 1,
+            name: 'robot',
+            duration: -1,
+            permissions: [],
+        });
+        fixture.detectChanges();
+        expect(component.robot.permissions[0].access).toEqual([]);
+        expect(component.canEdit()).toBeFalse();
+
+        const pull = { resource: 'repository', action: 'pull' };
+        component.effectivePermissions = [pull];
+        component.robot.permissions[0].access = [pull];
+        expect(component.canEdit()).toBeTrue();
+    });
     it('should create', () => {
         expect(component).toBeTruthy();
     });

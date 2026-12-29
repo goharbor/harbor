@@ -157,7 +157,7 @@ func (d *controller) Delete(ctx context.Context, id int64, option ...*Option) er
 	if err := d.robotMgr.Delete(ctx, id); err != nil {
 		return err
 	}
-	if err := d.rbacMgr.DeletePermissionsByRole(ctx, ROBOTTYPE, id); err != nil {
+	if err := d.rbacMgr.DeletePermissionsByRole(ctx, ROBOTTYPE, id); err != nil && !errors.IsNotFoundErr(err) {
 		return err
 	}
 	// fire event

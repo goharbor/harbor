@@ -181,6 +181,21 @@ describe('RobotAccountComponent', () => {
         fixture.detectChanges();
     });
 
+    it('should render a robot without permissions', async () => {
+        await fixture.whenStable();
+        component.robots = [
+            robot1,
+            { ...robot2, name: 'no-permissions', permissions: [] },
+            robot3,
+        ];
+        fixture.detectChanges();
+        const rows = fixture.nativeElement.querySelectorAll('clr-dg-row');
+        expect(rows.length).toEqual(3);
+        expect(rows[0].querySelector('robot-permissions-panel')).toBeTruthy();
+        expect(rows[1].textContent).toContain('no-permissions');
+        expect(rows[1].textContent).toContain('SCHEDULE.NONE');
+        expect(rows[1].querySelector('robot-permissions-panel')).toBeNull();
+    });
     it('should create', () => {
         expect(component).toBeTruthy();
     });
