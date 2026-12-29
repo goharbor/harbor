@@ -361,10 +361,12 @@ curl https://cdn.jsdelivr.net/gh/tommarshall/git-good-commit@v0.6.1/hook.sh > .g
 ```
 
 ### Automated Testing
-Once your pull request has been opened, Harbor will run two CI pipelines against it.
-1. In the travis CI, your source code will be checked via `golint`, `go vet` and `go race` that makes sure the code is readable, safe and correct. Also, all of unit tests will be triggered via `go test` against the pull request. What you need to pay attention to is the travis result and the coverage report.
-* If any failure in travis, you need to figure out whether it is introduced by your commits.
-* If the coverage dramatically declines, then you need to commit a unit test to cover your code.
+
+Check the CI results for your pull request and investigate any failures caused by your changes.
+
+1. For Go changes, the `UTTEST` job in the [GitHub Actions CI workflow](.github/workflows/CI.yml) runs
+   `make go_check`, including `golangci-lint`, then runs the Go unit tests with race detection and coverage.
+   Review the coverage report and add tests for uncovered code.
 2. In the drone CI, the E2E test will be triggered against the pull request. Also, the source code will be checked via `gosec`, and the result is stored in google storage for later analysis. The pipeline is about to build and install harbor from source code, then to run four very basic E2E tests to validate the basic functionalities of Harbor, like:
 * Registry Basic Verification, to validate that the image can be pulled and pushed successfully.
 * Trivy Basic Verification, to validate that the image can be scanned successfully.
