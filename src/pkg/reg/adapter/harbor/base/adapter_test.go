@@ -249,6 +249,7 @@ func TestParsePublic(t *testing.T) {
 		{map[string]any{"public": true}, true},
 		{map[string]any{"public": "not_bool"}, false},
 		{map[string]any{"public": "true"}, true},
+		{map[string]any{"public": "auth_only"}, false},
 		{map[string]any{"public": struct{}{}}, false},
 	}
 	for _, c := range cases {

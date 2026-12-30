@@ -120,4 +120,74 @@ describe('ListProjectComponent', () => {
     it('should create', () => {
         expect(component).toBeTruthy();
     });
+
+    it('should request internal projects via auth_only when filteredType is internal', () => {
+        const spy = spyOn(
+            (component as any).proService,
+            'listProjects'
+        ).and.returnValue(of({ body: [] }));
+        const cases = [
+            { filteredType: 1, expected: 0 },
+            { filteredType: 2, expected: 'auth_only' },
+            { filteredType: 3, expected: 1 },
+        ];
+        for (const tc of cases) {
+            component.filteredType = tc.filteredType;
+            component.clrLoad({
+                page: { from: 0, to: 9, size: 10 },
+            } as any);
+            const args = spy.calls.mostRecent().args;
+            expect(args[1]).toEqual(tc.expected);
+            expect(args[2]).toEqual(1);
+            expect(args[3]).toEqual(10);
+        }
+    });
+
+    it('should display AUTH_ONLY label for auth_only projects', async () => {
+        await fixture.whenStable(); // let initial clrLoad complete
+        component.projects = [
+            {
+                project_id: 1,
+                name: 'authonly-project',
+                metadata: { public: 'auth_only' },
+            } as any,
+        ];
+        fixture.detectChanges();
+        const cells: NodeListOf<HTMLElement> =
+            fixture.nativeElement.querySelectorAll('clr-dg-cell');
+        const cellTexts = Array.from(cells).map(c => c.textContent.trim());
+        expect(cellTexts).toContain('PROJECT.AUTH_ONLY');
+    });
+
+    it('should display PUBLIC label for public projects', async () => {
+        await fixture.whenStable();
+        component.projects = [
+            {
+                project_id: 2,
+                name: 'public-project',
+                metadata: { public: 'true' },
+            } as any,
+        ];
+        fixture.detectChanges();
+        const cells: NodeListOf<HTMLElement> =
+            fixture.nativeElement.querySelectorAll('clr-dg-cell');
+        const cellTexts = Array.from(cells).map(c => c.textContent.trim());
+        expect(cellTexts).toContain('PROJECT.PUBLIC');
+    });
+
+    it('should display PRIVATE label for private projects', async () => {
+        await fixture.whenStable();
+        component.projects = [
+            {
+                project_id: 3,
+                name: 'private-project',
+                metadata: { public: 'false' },
+            } as any,
+        ];
+        fixture.detectChanges();
+        const cells: NodeListOf<HTMLElement> =
+            fixture.nativeElement.querySelectorAll('clr-dg-cell');
+        const cellTexts = Array.from(cells).map(c => c.textContent.trim());
+        expect(cellTexts).toContain('PROJECT.PRIVATE');
+    });
 });

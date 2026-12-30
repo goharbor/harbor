@@ -13,6 +13,7 @@
 // limitations under the License.
 import { ComponentFixture, TestBed } from '@angular/core/testing';
 import { CUSTOM_ELEMENTS_SCHEMA } from '@angular/core';
+import { fakeAsync, tick } from '@angular/core/testing';
 import { ConfigurationService } from '../../../services/config.service';
 import { SessionService } from '../../../shared/services/session.service';
 import { of } from 'rxjs';
@@ -266,4 +267,51 @@ describe('ProjectComponent', () => {
     it('should create', () => {
         expect(component).toBeTruthy();
     });
+
+    it('should pass auth_only when searching with the internal filter', fakeAsync(() => {
+        const spy = spyOn(
+            (component as any).proService,
+            'listProjects'
+        ).and.returnValue(of({ body: [] }));
+        // the ListProjectComponent view child is not declared in this test
+        // bed, stub the state the search pipeline mutates
+        component.listProject = {
+            currentPage: 1,
+            searchKeyword: '',
+            selectedRow: [],
+            loading: false,
+            filteredType: 2,
+            pageSize: 10,
+        } as any;
+        component.filterComponent.filterTerms.next('internal-proj');
+        tick(600);
+        const args = spy.calls.mostRecent().args;
+        expect(args[0]).toEqual('internal-proj');
+        expect(args[1]).toEqual('auth_only');
+        expect(args[2]).toEqual(1);
+    }));
+
+    it('should map the filter dropdown to the public query param when searching', fakeAsync(() => {
+        const spy = spyOn(
+            (component as any).proService,
+            'listProjects'
+        ).and.returnValue(of({ body: [] }));
+        component.listProject = {
+            currentPage: 1,
+            searchKeyword: '',
+            selectedRow: [],
+            loading: false,
+            pageSize: 10,
+        } as any;
+        // private filter
+        component.listProject.filteredType = 1;
+        component.filterComponent.filterTerms.next('private-proj');
+        tick(600);
+        expect(spy.calls.mostRecent().args[1]).toEqual(0);
+        // public filter
+        component.listProject.filteredType = 3;
+        component.filterComponent.filterTerms.next('public-proj');
+        tick(600);
+        expect(spy.calls.mostRecent().args[1]).toEqual(1);
+    }));
 });
