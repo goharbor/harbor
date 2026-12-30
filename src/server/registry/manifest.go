@@ -227,6 +227,9 @@ func putManifest(w http.ResponseWriter, req *http.Request) {
 
 	if _, _, err := artifact.Ctl.Ensure(req.Context(), repo, dgt, &artifact.ArtOption{
 		Tags: tags,
+		// a manifest PUT is a genuine client push, so re-pushing an
+		// existing artifact or tag refreshes its push time
+		RefreshPushTime: true,
 	}); err != nil {
 		lib_http.SendError(w, err)
 		return

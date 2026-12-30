@@ -42,8 +42,12 @@ var (
 
 // Controller manages the tags
 type Controller interface {
-	// Ensure
-	Ensure(ctx context.Context, repositoryID, artifactID int64, name string) (int64, error)
+	// Ensure the tag specified by name exists under the repository and is
+	// attached to the artifact, creates or moves it if needed. By default,
+	// if the tag already points at the artifact, it is returned unchanged;
+	// pass WithRefreshPushTime on a genuine client re-push to refresh its
+	// push time in that case.
+	Ensure(ctx context.Context, repositoryID, artifactID int64, name string, opts ...EnsureOption) (int64, error)
 	// Count returns the total count of tags according to the query.
 	Count(ctx context.Context, query *q.Query) (total int64, err error)
 	// List tags according to the query
@@ -78,7 +82,11 @@ type controller struct {
 }
 
 // Ensure ...
-func (c *controller) Ensure(ctx context.Context, repositoryID, artifactID int64, name string) (int64, error) {
+func (c *controller) Ensure(ctx context.Context, repositoryID, artifactID int64, name string, opts ...EnsureOption) (int64, error) {
+	options := &EnsureOptions{}
+	for _, opt := range opts {
+		opt(options)
+	}
 	query := &q.Query{
 		Keywords: map[string]any{
 			"repository_id": repositoryID,
@@ -96,6 +104,19 @@ func (c *controller) Ensure(ctx context.Context, repositoryID, artifactID int64,
 		tag := tags[0]
 		// the tag already exists under the repository and is attached to the artifact, return directly
 		if tag.ArtifactID == artifactID {
+			// a genuine client re-push of the same tag with identical
+			// content refreshes the push time, so that retention rules
+			// based on push time judge the tag by the latest push rather
+			// than the first one. The tag itself does not move, so this
+			// is also allowed for immutable tags. Internal ensures (e.g.
+			// proxy-cache fills) do not request the refresh and leave the
+			// push time untouched.
+			if options.RefreshPushTime {
+				tag.PushTime = time.Now()
+				if err := c.Update(ctx, tag, "PushTime"); err != nil {
+					return 0, err
+				}
+			}
 			return tag.ID, nil
 		}
 		// existing tag must check the immutable status and signature

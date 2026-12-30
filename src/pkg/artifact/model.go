@@ -41,6 +41,7 @@ type Artifact struct {
 	Digest            string            `json:"digest"`
 	Size              int64             `json:"size"`
 	Icon              string            `json:"icon"`
+	CreationTime      time.Time         `json:"creation_time"` // when the artifact was first pushed; a re-push refreshes PushTime only
 	PushTime          time.Time         `json:"push_time"`
 	PullTime          time.Time         `json:"pull_time"`
 	ExtraAttrs        map[string]any    `json:"extra_attrs"` // only contains the simple attributes specific for the different artifact type, most of them should come from the config layer
@@ -80,6 +81,7 @@ func (a *Artifact) From(art *dao.Artifact) {
 	a.Digest = art.Digest
 	a.Size = art.Size
 	a.Icon = art.Icon
+	a.CreationTime = art.CreationTime
 	a.PushTime = art.PushTime
 	a.PullTime = art.PullTime
 	a.ExtraAttrs = map[string]any{}
@@ -110,6 +112,7 @@ func (a *Artifact) To() *dao.Artifact {
 		Digest:            a.Digest,
 		Size:              a.Size,
 		Icon:              a.Icon,
+		CreationTime:      a.CreationTime,
 		PushTime:          a.PushTime,
 		PullTime:          a.PullTime,
 	}

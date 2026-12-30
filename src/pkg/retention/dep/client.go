@@ -18,8 +18,10 @@ import (
 	"errors"
 	"fmt"
 	"net/http"
+	"time"
 
 	"github.com/goharbor/harbor/src/common/http/modifier/auth"
+	modelsv2 "github.com/goharbor/harbor/src/controller/artifact"
 	"github.com/goharbor/harbor/src/jobservice/config"
 	"github.com/goharbor/harbor/src/jobservice/job"
 	"github.com/goharbor/harbor/src/lib/selector"
@@ -99,6 +101,19 @@ type basicClient struct {
 	coreClient      core.Client
 }
 
+// creationTime returns when the artifact was first pushed. It is
+// deliberately separate from PushTime, which a client re-push
+// refreshes: retention age questions ("how old is this artifact")
+// must not move just because someone re-pushed it, while push-window
+// questions use PushedTime. Falls back to PushTime for artifacts
+// recorded before creation_time existed.
+func creationTime(art *modelsv2.Artifact) time.Time {
+	if !art.CreationTime.IsZero() {
+		return art.CreationTime
+	}
+	return art.PushTime
+}
+
 // GetCandidates gets the tag candidates under the repository
 func (bc *basicClient) GetCandidates(repository *selector.Repository) ([]*selector.Candidate, error) {
 	if repository == nil {
@@ -139,7 +154,7 @@ func (bc *basicClient) GetCandidates(repository *selector.Repository) ([]*select
 				Tags:         tags,
 				Digest:       art.Digest,
 				Labels:       labels,
-				CreationTime: art.PushTime.Unix(),
+				CreationTime: creationTime(art).Unix(),
 				PulledTime:   lastPulledTime.Unix(),
 				PushedTime:   lastPushedTime.Unix(),
 			}

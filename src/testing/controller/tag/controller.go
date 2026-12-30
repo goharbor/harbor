@@ -12,10 +12,13 @@ import (
 // FakeController is a fake artifact controller that implement src/api/tag.Controller interface
 type FakeController struct {
 	mock.Mock
+	// EnsureOptions records the options passed to the most recent Ensure call
+	EnsureOptions []tag.EnsureOption
 }
 
 // Ensure ...
-func (f *FakeController) Ensure(ctx context.Context, repositoryID, artifactID int64, name string) (int64, error) {
+func (f *FakeController) Ensure(ctx context.Context, repositoryID, artifactID int64, name string, opts ...tag.EnsureOption) (int64, error) {
+	f.EnsureOptions = opts
 	args := f.Called()
 	return int64(0), args.Error(1)
 }

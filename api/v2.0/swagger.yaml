@@ -6996,10 +6996,14 @@ definitions:
       icon:
         type: string
         description: The digest of the icon
+      creation_time:
+        type: string
+        format: date-time
+        description: The time when the artifact was first pushed
       push_time:
         type: string
         format: date-time
-        description: The push time of the artifact
+        description: The latest push time of the artifact
       pull_time:
         type: string
         format: date-time

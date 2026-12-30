@@ -16,7 +16,9 @@ package model
 
 import (
 	"testing"
+	"time"
 
+	"github.com/go-openapi/strfmt"
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 
@@ -78,4 +80,20 @@ func TestArtifactToSwaggerInheritedOnly(t *testing.T) {
 
 	assert.Empty(t, swag.Accessories)
 	require.Len(t, swag.InheritedAccessories, 1)
+}
+
+func TestArtifactToSwaggerCreationTime(t *testing.T) {
+	// a re-pushed artifact keeps its original creation time while push time
+	// moves, and both must reach the API response
+	creation := time.Date(2026, 12, 1, 10, 0, 0, 0, time.UTC)
+	push := creation.Add(10 * 24 * time.Hour)
+	art := &Artifact{Artifact: artifact.Artifact{Artifact: pkg_art.Artifact{
+		ID:           1,
+		CreationTime: creation,
+		PushTime:     push,
+	}}}
+
+	swag := art.ToSwagger()
+	assert.Equal(t, strfmt.DateTime(creation), swag.CreationTime)
+	assert.Equal(t, strfmt.DateTime(push), swag.PushTime)
 }
