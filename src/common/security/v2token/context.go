@@ -108,7 +108,11 @@ func New(ctx context.Context, name string, access []*registry_token.ResourceActi
 			logger.Debugf("Unable to get project name from resource %s, drop the access", ac.Name)
 			continue
 		}
-		actionMap := make(map[types.Action]struct{})
+		actionMap := m[l[0]]
+		if actionMap == nil {
+			actionMap = make(map[types.Action]struct{})
+			m[l[0]] = actionMap
+		}
 		for _, a := range ac.Actions {
 			switch a {
 			case "pull":
@@ -125,7 +129,6 @@ func New(ctx context.Context, name string, access []*registry_token.ResourceActi
 				actionMap[rbac.ActionDelete] = struct{}{}
 			}
 		}
-		m[l[0]] = actionMap
 	}
 
 	return &tokenSecurityCtx{
