@@ -610,18 +610,14 @@ export const getSuitableUnit = (
  * @param unit MB /GB / TB
  */
 export const getByte = (count: number, unit: string): number => {
-    let flagIndex;
-    return QuotaUnits.reduce((totalValue, currentValue, index) => {
-        if (currentValue.UNIT === unit) {
-            flagIndex = index;
-            return totalValue;
-        } else {
-            if (!flagIndex) {
-                return totalValue * StorageMultipleConstant;
-            }
-            return totalValue;
+    let bytes = count;
+    for (const quotaUnit of QuotaUnits) {
+        if (quotaUnit.UNIT === unit) {
+            break;
         }
-    }, count);
+        bytes *= StorageMultipleConstant;
+    }
+    return bytes;
 };
 /**
  * get integet and unit  in hard storage and used storage;and the unit of used storage <= the unit of hard storage

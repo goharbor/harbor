@@ -22,6 +22,7 @@ import {
     getSizeNumber,
     getSizeUnit,
     getSortingString,
+    getByte,
     isSameArrayValue,
     isSameObject,
     setHiddenArrayToLocalStorage,
@@ -31,6 +32,14 @@ import { ClrDatagridStateInterface } from '@clr/angular';
 import { QuotaUnit } from '../entities/shared.const';
 
 describe('functions in utils.ts should work', () => {
+    it('converts storage quota units to bytes', () => {
+        expect(getByte(2, QuotaUnit.BIT)).toBe(2);
+        expect(getByte(2, QuotaUnit.KB)).toBe(2 * 1024);
+        expect(getByte(2, QuotaUnit.MB)).toBe(2 * 1024 ** 2);
+        expect(getByte(2, QuotaUnit.GB)).toBe(2 * 1024 ** 3);
+        expect(getByte(2, QuotaUnit.TB)).toBe(2 * 1024 ** 4);
+    });
+
     it('function isSameArrayValue() should work', () => {
         expect(isSameArrayValue).toBeTruthy();
         expect(isSameArrayValue(null, null)).toBeFalsy();

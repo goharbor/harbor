@@ -13,12 +13,13 @@
 // limitations under the License.
 import { ComponentFixture, TestBed } from '@angular/core/testing';
 import { CreateProjectComponent } from './create-project.component';
-import { CUSTOM_ELEMENTS_SCHEMA } from '@angular/core';
+import { CUSTOM_ELEMENTS_SCHEMA, SimpleChange } from '@angular/core';
 import { MessageHandlerService } from '../../../../shared/services/message-handler.service';
 import { of } from 'rxjs';
 import { delay } from 'rxjs/operators';
 import { InlineAlertComponent } from '../../../../shared/components/inline-alert/inline-alert.component';
 import { SharedTestingModule } from '../../../../shared/shared.module';
+import { QuotaUnit } from '../../../../shared/entities/shared.const';
 import { ProjectService } from '../../../../../../ng-swagger-gen/services/project.service';
 
 describe('CreateProjectComponent', () => {
@@ -245,6 +246,49 @@ describe('CreateProjectComponent', () => {
                 }),
             });
         });
+    });
+
+    it('should preserve a byte-valued default quota received from the API', async () => {
+        component.isSystemAdmin = true;
+        component.createProjectOpened = true;
+        fixture.detectChanges();
+        await fixture.whenStable();
+        component.quotaObj = { storage_per_project: 500 };
+        component.ngOnChanges({
+            quotaObj: new SimpleChange(undefined, component.quotaObj, true),
+        });
+        fixture.detectChanges();
+        await fixture.whenStable();
+        const select: HTMLSelectElement = fixture.nativeElement.querySelector(
+            '#create_project_storage_limit_unit'
+        );
+        expect(Array.from(select.options).map(option => option.value)).toEqual([
+            'MiB',
+            'GiB',
+            'TiB',
+        ]);
+        expect(component.storageLimit).toBe(500);
+        expect(component.storageLimitUnit).toBe(QuotaUnit.BIT);
+        const createProject = spyOn(
+            mockProjectService,
+            'createProject'
+        ).and.callThrough();
+        const nameInput: HTMLInputElement = fixture.nativeElement.querySelector(
+            '#create_project_name'
+        );
+        nameInput.value = 'byte-quota-test';
+        nameInput.dispatchEvent(new Event('input'));
+        nameInput.dispatchEvent(new Event('blur'));
+        fixture.detectChanges();
+        await fixture.whenStable();
+        fixture.detectChanges();
+        const okButton: HTMLButtonElement =
+            fixture.nativeElement.querySelector('#new-project-ok');
+        expect(okButton.disabled).toBeFalse();
+        okButton.click();
+        expect(createProject).toHaveBeenCalled();
+        const request = createProject.calls.mostRecent().args[0];
+        expect(request.project.storage_limit).toBe(500);
     });
 
     it('should omit retention settings for a normal project', () => {
