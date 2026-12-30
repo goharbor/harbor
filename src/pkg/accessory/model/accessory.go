@@ -65,6 +65,8 @@ const (
 	// TypeNone ...
 	TypeNone = "base"
 
+	// MediaTypeCosignSignatureLayer is the media type of a legacy Cosign signature layer.
+	MediaTypeCosignSignatureLayer = "application/vnd.dev.cosign.simplesigning.v1+json"
 	// TypeCosignSignature ...
 	TypeCosignSignature = "signature.cosign"
 

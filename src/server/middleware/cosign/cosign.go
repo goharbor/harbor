@@ -41,8 +41,6 @@ var (
 	// repositorySubexp is the name for sub regex that maps to repository name in the url
 	repositorySubexp = "repository"
 	cosignRe         = regexp.MustCompile(fmt.Sprintf(`^/v2/(?P<%s>%s)/manifests/%s-(?P<%s>%s).sig$`, repositorySubexp, reference.NameRegexp.String(), digest.SHA256, subArtDigestSubexp, reference.IdentifierRegexp))
-	// the media type of consign signature layer
-	mediaTypeCosignLayer = "application/vnd.dev.cosign.simplesigning.v1+json"
 )
 
 // SignatureMiddleware middleware to record the linkeage of artifact and its accessory
@@ -136,7 +134,7 @@ func SignatureMiddleware() func(http.Handler) http.Handler {
 
 		var hasSignature bool
 		for _, descriptor := range manifest.References() {
-			if descriptor.MediaType == mediaTypeCosignLayer {
+			if descriptor.MediaType == model.MediaTypeCosignSignatureLayer {
 				hasSignature = true
 				break
 			}

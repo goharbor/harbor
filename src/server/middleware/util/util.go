@@ -22,6 +22,9 @@ import (
 	"strconv"
 	"strings"
 
+	"github.com/docker/distribution/manifest/ocischema"
+	v1 "github.com/opencontainers/image-spec/specs-go/v1"
+
 	"github.com/goharbor/harbor/src/common/api"
 	"github.com/goharbor/harbor/src/common/rbac"
 	"github.com/goharbor/harbor/src/common/rbac/project"
@@ -29,7 +32,9 @@ import (
 	"github.com/goharbor/harbor/src/lib/q"
 	"github.com/goharbor/harbor/src/pkg/accessory"
 	"github.com/goharbor/harbor/src/pkg/accessory/model"
+	"github.com/goharbor/harbor/src/pkg/artifact"
 	"github.com/goharbor/harbor/src/pkg/distribution"
+	"github.com/goharbor/harbor/src/pkg/registry"
 )
 
 // ParseProjectName parse project name from v2 and v2.0 API URL path
@@ -61,7 +66,7 @@ func ParseProjectName(r *http.Request) string {
 }
 
 // SkipPolicyChecking ...
-func SkipPolicyChecking(r *http.Request, projectID, artID int64) (bool, error) {
+func SkipPolicyChecking(r *http.Request, projectID int64, art *artifact.Artifact) (bool, error) {
 	secCtx, ok := security.FromContext(r.Context())
 
 	// Scanner pull is authorised by the scanner-pull RBAC action, which is carried in the
@@ -80,15 +85,52 @@ func SkipPolicyChecking(r *http.Request, projectID, artID int64) (bool, error) {
 		}
 	}
 
-	accs, err := accessory.Mgr.List(r.Context(), q.New(q.KeyWords{"ArtifactID": artID}))
+	// Only an OCI manifest with an OCI image config can be a legacy Cosign signature.
+	runnable := art.IsRunnable()
+	if runnable && (art.ManifestMediaType != v1.MediaTypeImageManifest || art.MediaType != v1.MediaTypeImageConfig) {
+		return false, nil
+	}
+
+	accs, err := accessory.Mgr.List(r.Context(), q.New(q.KeyWords{"ArtifactID": art.ID}))
 	if err != nil {
 		return false, err
 	}
-	if len(accs) > 0 && (accs[0].GetData().Type == model.TypeCosignSignature || accs[0].GetData().Type == model.TypeNotationSignature) {
-		return true, nil
+	var hasCosign, hasNotation bool
+	for _, acc := range accs {
+		switch acc.GetData().Type {
+		case model.TypeCosignSignature:
+			hasCosign = true
+		case model.TypeNotationSignature:
+			hasNotation = true
+		}
 	}
 
+	// The accessory record is enough for a non-runnable signature.
+	if !runnable {
+		return hasCosign || hasNotation, nil
+	}
+	// Legacy Cosign signatures look like OCI images, so check the manifest itself.
+	if hasCosign {
+		return isLegacyCosignManifest(art)
+	}
 	return false, nil
+}
+
+func isLegacyCosignManifest(art *artifact.Artifact) (bool, error) {
+	manifest, _, err := registry.Cli.PullManifest(art.RepositoryName, art.Digest, v1.MediaTypeImageManifest)
+	if err != nil {
+		return false, err
+	}
+	ociManifest, ok := manifest.(*ocischema.DeserializedManifest)
+	if !ok || ociManifest.Config.MediaType != v1.MediaTypeImageConfig || len(ociManifest.Layers) == 0 {
+		return false, nil
+	}
+	for _, layer := range ociManifest.Layers {
+		if layer.MediaType != model.MediaTypeCosignSignatureLayer {
+			return false, nil
+		}
+	}
+	return true, nil
 }
 
 // LegacySignerPullEnabled reports whether the legacy User-Agent-based signer-pull
