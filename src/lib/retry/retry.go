@@ -160,7 +160,13 @@ func Retry(f func() error, options ...Option) error {
 				opts.Callback(err, sleep)
 			}
 
-			time.Sleep(sleep)
+			if sleep > 0 {
+				select {
+				case <-timeout:
+					return errors.New(ErrRetryTimeout).WithCause(err)
+				case <-time.After(sleep):
+				}
+			}
 		}
 	}
 }
