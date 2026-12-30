@@ -15,12 +15,14 @@
 package dao
 
 import (
+	"context"
 	"testing"
 	"time"
 
 	"github.com/stretchr/testify/suite"
 
 	"github.com/goharbor/harbor/src/lib/errors"
+	"github.com/goharbor/harbor/src/lib/orm"
 	"github.com/goharbor/harbor/src/lib/q"
 	"github.com/goharbor/harbor/src/pkg/blob/models"
 	htesting "github.com/goharbor/harbor/src/testing"
@@ -334,10 +336,11 @@ func (suite *DaoTestSuite) TestFindBlobsShouldUnassociatedWithProjectBatching() 
 		defer suite.ExecSQL(`DELETE FROM artifact WHERE project_id = ?`, projectID)
 
 		// Create blobs with a mix of associated and unassociated.
-		// The first 100 are associated with the artifact; the last 10 are not.
-		const total = 110
-		const associated = 100
+		// Exceed PostgreSQL's first five custom plans, with a partial final batch.
+		const total = 605
+		const associated = 101
 		var ol q.OrList
+		var unassociated []string
 		for i := 0; i < total; i++ {
 			digest := suite.DigestString()
 			blobID, err := suite.dao.CreateBlob(ctx, &models.Blob{Digest: digest})
@@ -346,6 +349,8 @@ func (suite *DaoTestSuite) TestFindBlobsShouldUnassociatedWithProjectBatching() 
 			}
 			if i < associated {
 				suite.dao.CreateArtifactAndBlob(ctx, artifact, digest)
+			} else {
+				unassociated = append(unassociated, digest)
 			}
 			ol.Values = append(ol.Values, digest)
 		}
@@ -357,7 +362,101 @@ func (suite *DaoTestSuite) TestFindBlobsShouldUnassociatedWithProjectBatching() 
 		results, err := suite.dao.FindBlobsShouldUnassociatedWithProject(ctx, projectID, blobs)
 		suite.Nil(err)
 		suite.Len(results, total-associated)
+		var resultDigests []string
+		for _, blob := range results {
+			resultDigests = append(resultDigests, blob.Digest)
+		}
+		suite.ElementsMatch(unassociated, resultDigests)
 	})
+}
+
+func (suite *DaoTestSuite) TestFindBlobsShouldUnassociatedWithProjectCustomPlans() {
+	// Pin a connection so prepared-statement counters are comparable. Start with
+	// forced generic plans to make this regression independent of planner costs.
+	err := orm.WithTransaction(func(ctx context.Context) error {
+		o, err := orm.FromContext(ctx)
+		if err != nil {
+			return err
+		}
+		_, err = o.Raw("SET LOCAL plan_cache_mode = force_generic_plan").Exec()
+		if err != nil {
+			return err
+		}
+		const counters = `SELECT COALESCE(SUM(custom_plans), 0)::bigint,
+    COALESCE(SUM(generic_plans), 0)::bigint
+    FROM pg_prepared_statements
+    WHERE statement LIKE 'SELECT $1::text AS digest_blob WHERE EXISTS (%'`
+		var customBefore, genericBefore int64
+		err = o.Raw(counters).QueryRow(&customBefore, &genericBefore)
+		if err != nil {
+			return err
+		}
+
+		// Six full batches share the same SQL; the final batch has a different size.
+		blobs := make([]*models.Blob, 605)
+		for i := range blobs {
+			blobs[i] = &models.Blob{Digest: suite.DigestString()}
+		}
+		results, err := suite.dao.FindBlobsShouldUnassociatedWithProject(ctx, -1, blobs)
+		if err != nil {
+			return err
+		}
+		suite.Equal(blobs, results)
+
+		var customAfter, genericAfter int64
+		err = o.Raw(counters).QueryRow(&customAfter, &genericAfter)
+		if err != nil {
+			return err
+		}
+		suite.Equal(int64(7), customAfter-customBefore, "all batches must use custom plans")
+		suite.Equal(genericBefore, genericAfter, "no batch should use a generic plan")
+		return nil
+	})(suite.Context())
+	suite.Require().NoError(err)
+}
+
+func (suite *DaoTestSuite) TestFindBlobsShouldUnassociatedWithProjectScope() {
+	ctx := suite.Context()
+	suite.WithProject(func(projectID int64, _ string) {
+		suite.WithProject(func(otherProjectID int64, _ string) {
+			sharedArtifact := suite.DigestString()
+			otherArtifact := suite.DigestString()
+			sql := `INSERT INTO artifact ("type", media_type, manifest_media_type, digest, project_id, repository_id, repository_name, artifact_type) VALUES ('image', 'media_type', 'manifest_media_type', ?, ?, ?, 'library/hello-world', 'artifact_type')`
+			suite.ExecSQL(sql, sharedArtifact, projectID, 10)
+			suite.ExecSQL(sql, sharedArtifact, otherProjectID, 11)
+			suite.ExecSQL(sql, otherArtifact, otherProjectID, 11)
+			defer suite.ExecSQL(`DELETE FROM artifact WHERE project_id IN (?, ?)`, projectID, otherProjectID)
+
+			shared := &models.Blob{Digest: suite.DigestString()}
+			other := &models.Blob{Digest: suite.DigestString(), Size: 123}
+			orphan := &models.Blob{Digest: suite.DigestString(), Size: 456}
+			_, err := suite.dao.CreateArtifactAndBlob(ctx, sharedArtifact, shared.Digest)
+			suite.Require().NoError(err)
+			_, err = suite.dao.CreateArtifactAndBlob(ctx, otherArtifact, other.Digest)
+			suite.Require().NoError(err)
+
+			// References in another project must not keep a blob associated here.
+			// Preserve input order, duplicate entries, and the original blob values.
+			blobs := []*models.Blob{other, shared, orphan, other}
+			results, err := suite.dao.FindBlobsShouldUnassociatedWithProject(ctx, projectID, blobs)
+			suite.Require().NoError(err)
+			suite.Equal([]*models.Blob{other, orphan, other}, results)
+
+			// The same artifact digest can exist in multiple projects. Removing it
+			// from this project must not count the other project's reference.
+			suite.ExecSQL(`DELETE FROM artifact WHERE project_id = ?`, projectID)
+			results, err = suite.dao.FindBlobsShouldUnassociatedWithProject(ctx, projectID, blobs)
+			suite.Require().NoError(err)
+			suite.Equal(blobs, results)
+		})
+	})
+}
+
+func (suite *DaoTestSuite) TestFindBlobsShouldUnassociatedWithProjectEmpty() {
+	// Empty input must not require a database context.
+	results, err := suite.dao.FindBlobsShouldUnassociatedWithProject(context.Background(), 1, nil)
+	suite.NoError(err)
+	suite.Nil(results)
 }
 
 func (suite *DaoTestSuite) TestCreateProjectBlob() {
