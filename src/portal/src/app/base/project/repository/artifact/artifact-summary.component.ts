@@ -14,7 +14,7 @@
 import { Component, EventEmitter, OnInit, Output } from '@angular/core';
 import { Artifact } from '../../../../../../ng-swagger-gen/models/artifact';
 import { Label } from '../../../../../../ng-swagger-gen/models/label';
-import { ActivatedRoute, Router } from '@angular/router';
+import { ActivatedRoute } from '@angular/router';
 import { Project } from '../../project';
 import { artifactDefault } from './artifact';
 import { SafeUrl } from '@angular/platform-browser';
@@ -32,7 +32,6 @@ import {
     standalone: false,
 })
 export class ArtifactSummaryComponent implements OnInit {
-    tagId: string;
     artifactDigest: string;
     sbomDigest?: string;
     activeTab?: string;
@@ -50,54 +49,53 @@ export class ArtifactSummaryComponent implements OnInit {
 
     constructor(
         private route: ActivatedRoute,
-        private router: Router,
         private frontEndArtifactService: ArtifactService,
         private event: EventService
     ) {}
 
-    goBack(): void {
-        this.router.navigate([
-            'harbor',
+    getRepoLink(): string[] {
+        return [
+            '/harbor',
             'projects',
-            this.projectId,
+            this.projectId.toString(),
             'repositories',
             this.repositoryName,
-        ]);
+        ];
     }
 
-    goBackRep(): void {
-        this.router.navigate([
-            'harbor',
+    getProjectLink(): string[] {
+        return [
+            '/harbor',
             'projects',
-            this.projectId,
+            this.projectId.toString(),
             'repositories',
-        ]);
+        ];
     }
 
-    goBackPro(): void {
-        this.router.navigate(['harbor', 'projects']);
+    getProjectsLink(): string[] {
+        return ['/harbor', 'projects'];
     }
-    jumpDigest(index: number) {
+    getDigestLink(index: number): string[] {
         const arr: string[] = this.referArtifactNameArray.slice(0, index + 1);
         if (arr && arr.length) {
-            this.router.navigate([
-                'harbor',
+            return [
+                '/harbor',
                 'projects',
-                this.projectId,
+                this.projectId.toString(),
                 'repositories',
                 this.repositoryName,
                 'artifacts-tab',
                 'depth',
                 arr.join('-'),
-            ]);
+            ];
         } else {
-            this.router.navigate([
-                'harbor',
+            return [
+                '/harbor',
                 'projects',
-                this.projectId,
+                this.projectId.toString(),
                 'repositories',
                 this.repositoryName,
-            ]);
+            ];
         }
     }
 
@@ -127,9 +125,6 @@ export class ArtifactSummaryComponent implements OnInit {
         }
         // scroll to the top for harbor container HTML element
         this.event.publish(HarborEvent.SCROLL_TO_POSITION, 0);
-    }
-    onBack(): void {
-        this.backEvt.emit(this.repositoryName);
     }
     showDefaultIcon(event: any) {
         if (event && event.target) {

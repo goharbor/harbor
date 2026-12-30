@@ -12,7 +12,7 @@
 // See the License for the specific language governing permissions and
 // limitations under the License.
 import { Component, OnDestroy } from '@angular/core';
-import { ActivatedRoute, Router } from '@angular/router';
+import { ActivatedRoute } from '@angular/router';
 import { Project } from '../../../project';
 import { ArtifactListPageService } from './artifact-list-page.service';
 import { Subscription } from 'rxjs';
@@ -33,7 +33,6 @@ export class ArtifactListPageComponent implements OnDestroy {
     routeParamsSub: Subscription;
     constructor(
         private route: ActivatedRoute,
-        private router: Router,
         private artifactListPageService: ArtifactListPageService
     ) {
         if (!this.routeParamsSub) {
@@ -67,26 +66,26 @@ export class ArtifactListPageComponent implements OnDestroy {
         this.repoName = this.route.snapshot.params['repo'];
         this.artifactListPageService.init(+this.projectId);
     }
-    watchGoBackEvt(projectId: string | number): void {
-        this.router.navigate(['harbor', 'projects', projectId, 'repositories']);
+    getProjectLink(): string[] {
+        return ['/harbor', 'projects', this.projectId, 'repositories'];
     }
-    goProBack(): void {
-        this.router.navigate(['harbor', 'projects']);
+    getProjectsLink(): string[] {
+        return ['/harbor', 'projects'];
     }
-    backInitRepo() {
-        this.router.navigate([
-            'harbor',
+    getRepoLink(): string[] {
+        return [
+            '/harbor',
             'projects',
             this.projectId,
             'repositories',
             this.repoName,
-        ]);
+        ];
     }
-    jumpDigest(index: number) {
+    getDigestLink(index: number): string[] {
         const arr: string[] = this.referArtifactNameArray.slice(0, index + 1);
         if (arr && arr.length) {
-            this.router.navigate([
-                'harbor',
+            return [
+                '/harbor',
                 'projects',
                 this.projectId,
                 'repositories',
@@ -94,15 +93,15 @@ export class ArtifactListPageComponent implements OnDestroy {
                 'artifacts-tab',
                 'depth',
                 arr.join('-'),
-            ]);
+            ];
         } else {
-            this.router.navigate([
-                'harbor',
+            return [
+                '/harbor',
                 'projects',
                 this.projectId,
                 'repositories',
                 this.repoName,
-            ]);
+            ];
         }
     }
 }
