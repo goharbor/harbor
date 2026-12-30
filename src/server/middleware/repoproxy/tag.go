@@ -106,7 +106,7 @@ func TagsListMiddleware() func(http.Handler) http.Handler {
 var getLocalTags = func(ctx context.Context, repo string) ([]string, error) {
 	r, err := repository.Ctl.GetByName(ctx, repo)
 	if err != nil {
-		if errors.IsNotFoundErr(err) {
+		if errors.IsNameUnknownErr(err) {
 			return nil, nil
 		}
 
