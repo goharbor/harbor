@@ -178,7 +178,7 @@ func TestEncryptAuthDataWithData(t *testing.T) {
 
 	err := encryptAuthData(inst)
 	require.NoError(t, err)
-	assert.True(t, strings.HasPrefix(inst.AuthData, utils.EncryptHeaderV1), "Encrypted data should have encryption header")
+	assert.True(t, strings.HasPrefix(inst.AuthData, utils.EncryptHeaderV2), "Encrypted data should have encryption header")
 	assert.NotEqual(t, string(authData), inst.AuthData, "AuthData should be encrypted")
 }
 
@@ -259,7 +259,7 @@ func TestEncryptDecryptRoundTrip(t *testing.T) {
 
 	err := encryptAuthData(inst)
 	require.NoError(t, err)
-	assert.True(t, strings.HasPrefix(inst.AuthData, utils.EncryptHeaderV1))
+	assert.True(t, strings.HasPrefix(inst.AuthData, utils.EncryptHeaderV2))
 
 	err = decryptAndDecode(inst)
 	require.NoError(t, err)

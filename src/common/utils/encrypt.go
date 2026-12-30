@@ -27,11 +27,15 @@ import (
 	"hash"
 	"io"
 	"strings"
+
+	"github.com/goharbor/harbor/src/lib/log"
 )
 
 const (
 	// EncryptHeaderV1 ...
 	EncryptHeaderV1 = "<enc-v1>"
+	// EncryptHeaderV2 ...
+	EncryptHeaderV2 = "<enc-v2>"
 	// SHA1 is the name of sha1 hash alg
 	SHA1 = "sha1"
 	// SHA256 is the name of sha256 hash alg
@@ -56,8 +60,8 @@ const (
 // HashAlg maps a password version to the hash function we use for it.
 //
 // We only keep SHA1 around so that old users can still log in. Their passwords
-// were hashed with PBKDF2-HMAC-SHA1 (PasswordVersion == SHA1) back in the day,
-// so we need it to check those credentials. Anything new goes through
+// were hashed with PBKDF2-HMAC-SHA1 (PasswordVersion == SHA1) back in the day, so
+// we need it to check those credentials. Anything new goes through
 // PBKDF2-HMAC-SHA256 with a high iteration count instead (see
 // pkg/user/manager.go). Please don't use SHA1 to hash any new secrets.
 var HashAlg = map[string]func() hash.Hash{
@@ -92,7 +96,9 @@ func Encrypt(content string, salt string, encryptAlg string) string {
 	return fmt.Sprintf("%x", key)
 }
 
-// ReversibleEncrypt encrypts the str with aes/base64
+// ReversibleEncrypt encrypts the str with aes-gcm/base64 (v2 format).
+// The legacy v1 format (AES-CFB) is no longer written; ReversibleDecrypt
+// still reads it so existing stored values remain usable.
 func ReversibleEncrypt(str, key string) (string, error) {
 	keyBytes := []byte(key)
 	var block cipher.Block
@@ -107,22 +113,32 @@ func ReversibleEncrypt(str, key string) (string, error) {
 		return "", errors.New("str value too large")
 	}
 
-	size := aes.BlockSize + len(str)
-	cipherText := make([]byte, size)
-	iv := cipherText[:aes.BlockSize]
-	if _, err = io.ReadFull(rand.Reader, iv); err != nil {
+	gcm, err := cipher.NewGCM(block)
+	if err != nil {
 		return "", err
 	}
 
-	cfb := cipher.NewCFBEncrypter(block, iv)
-	cfb.XORKeyStream(cipherText[aes.BlockSize:], []byte(str))
-	encrypted := EncryptHeaderV1 + base64.StdEncoding.EncodeToString(cipherText)
+	nonce := make([]byte, gcm.NonceSize())
+	if _, err = io.ReadFull(rand.Reader, nonce); err != nil {
+		return "", err
+	}
+
+	cipherText := gcm.Seal(nonce, nonce, []byte(str), nil)
+	encrypted := EncryptHeaderV2 + base64.StdEncoding.EncodeToString(cipherText)
 	return encrypted, nil
 }
 
 // ReversibleDecrypt decrypts the str with aes/base64 or base 64 depending on "header"
 func ReversibleDecrypt(str, key string) (string, error) {
+	if strings.HasPrefix(str, EncryptHeaderV2) {
+		str = str[len(EncryptHeaderV2):]
+		return decryptAESGCM(str, key)
+	}
 	if strings.HasPrefix(str, EncryptHeaderV1) {
+		// v1 (AES-CFB) is unauthenticated and no longer written. It is kept
+		// read-only so values stored before the v2 migration stay usable;
+		// they are re-encrypted as v2 the next time they are saved.
+		log.Warningf("decrypting a legacy v1 encrypted value; it will be re-encrypted with v2 on next save")
 		str = str[len(EncryptHeaderV1):]
 		return decryptAES(str, key)
 	}
@@ -157,4 +173,35 @@ func decryptAES(str, key string) (string, error) {
 	cfb := cipher.NewCFBDecrypter(block, iv)
 	cfb.XORKeyStream(cipherText, cipherText)
 	return string(cipherText), nil
+}
+
+func decryptAESGCM(str, key string) (string, error) {
+	keyBytes := []byte(key)
+	var block cipher.Block
+	var cipherText []byte
+	var err error
+
+	if block, err = aes.NewCipher(keyBytes); err != nil {
+		return "", err
+	}
+	if cipherText, err = base64.StdEncoding.DecodeString(str); err != nil {
+		return "", err
+	}
+
+	gcm, err := cipher.NewGCM(block)
+	if err != nil {
+		return "", err
+	}
+	if len(cipherText) < gcm.NonceSize() {
+		err = errors.New("cipherText too short")
+		return "", err
+	}
+
+	nonce := cipherText[:gcm.NonceSize()]
+	cipherText = cipherText[gcm.NonceSize():]
+	plainText, err := gcm.Open(nil, nonce, cipherText, nil)
+	if err != nil {
+		return "", err
+	}
+	return string(plainText), nil
 }
