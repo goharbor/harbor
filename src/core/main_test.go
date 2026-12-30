@@ -20,6 +20,7 @@ import (
 	"testing"
 
 	commonmodels "github.com/goharbor/harbor/src/common/models"
+	"github.com/goharbor/harbor/src/common/utils"
 	usertesting "github.com/goharbor/harbor/src/testing/pkg/user"
 	"github.com/stretchr/testify/assert"
 )
@@ -37,6 +38,40 @@ func TestUpdateInitPasswordWithMgr_NewUser(t *testing.T) {
 
 	err := updateInitPasswordWithMgr(ctx, mockMgr, 1, "newpassword")
 	assert.NoError(t, err)
+}
+
+func TestUpdateInitPasswordWithMgr_EmptyPassword(t *testing.T) {
+	ctx := context.Background()
+	mockMgr := usertesting.NewManager(t)
+
+	// No password is configured: the user must not get an empty one, the mock
+	// fails if UpdatePassword is called
+	mockMgr.On("Get", ctx, adminUserID).Return(&commonmodels.User{
+		UserID: adminUserID,
+		Salt:   "",
+	}, nil)
+
+	err := updateInitPasswordWithMgr(ctx, mockMgr, adminUserID, "")
+	assert.ErrorContains(t, err, "has no password")
+}
+
+func TestUpdateInitPasswordWithMgr_ReplaceEmptyPassword(t *testing.T) {
+	ctx := context.Background()
+	mockMgr := usertesting.NewManager(t)
+
+	// An older version stored the hash of an empty password
+	mockMgr.On("Get", ctx, adminUserID).Return(&commonmodels.User{
+		UserID:          adminUserID,
+		Salt:            "salt",
+		Password:        utils.Encrypt("", "salt", utils.PBKDF2SHA256),
+		PasswordVersion: utils.PBKDF2SHA256,
+	}, nil)
+
+	err := updateInitPasswordWithMgr(ctx, mockMgr, adminUserID, "")
+	assert.ErrorContains(t, err, "has no password")
+
+	mockMgr.On("UpdatePassword", ctx, adminUserID, "password").Return(nil).Once()
+	assert.NoError(t, updateInitPasswordWithMgr(ctx, mockMgr, adminUserID, "password"))
 }
 
 func TestUpdateInitPasswordWithMgr_ExistingUser(t *testing.T) {

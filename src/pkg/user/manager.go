@@ -123,6 +123,10 @@ func (m *manager) DeleteGDPR(ctx context.Context, id int) error {
 }
 
 func (m *manager) MatchLocalPassword(ctx context.Context, usernameOrEmail, password string) (*commonmodels.User, error) {
+	// Older versions stored the hash of an empty password for the admin if none was configured
+	if password == "" {
+		return nil, nil
+	}
 	l, err := m.dao.List(ctx, q.New(q.KeyWords{"username_or_email": usernameOrEmail}))
 	if err != nil {
 		return nil, err
