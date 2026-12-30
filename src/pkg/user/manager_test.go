@@ -130,6 +130,36 @@ func (m *mgrTestSuite) TestOnboard() {
 	}
 }
 
+func (m *mgrTestSuite) TestMatchLocalPassword() {
+	users := map[string]*models.User{}
+	for name, password := range map[string]string{"user": "password", "empty": ""} {
+		u := &models.User{UserID: 9, Username: name}
+		injectPasswd(u, password)
+		users[name] = u
+	}
+	for name, u := range users {
+		m.dao.On("List", mock.Anything, testifymock.MatchedBy(
+			func(query *q.Query) bool {
+				return query.Keywords["username_or_email"] == name
+			})).Return([]*models.User{u}, nil)
+	}
+
+	u, err := m.mgr.MatchLocalPassword(context.Background(), "user", "wrong")
+	m.Nil(err)
+	m.Nil(u)
+
+	// An empty password never matches, even if its hash is stored
+	for name := range users {
+		u, err = m.mgr.MatchLocalPassword(context.Background(), name, "")
+		m.Nil(err)
+		m.Nil(u)
+	}
+
+	u, err = m.mgr.MatchLocalPassword(context.Background(), "user", "password")
+	m.Nil(err)
+	m.Equal("user", u.Username)
+}
+
 func TestManager(t *testing.T) {
 	suite.Run(t, &mgrTestSuite{})
 }

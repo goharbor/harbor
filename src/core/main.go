@@ -32,6 +32,7 @@ import (
 	"github.com/goharbor/harbor/src/common"
 	"github.com/goharbor/harbor/src/common/dao"
 	common_http "github.com/goharbor/harbor/src/common/http"
+	"github.com/goharbor/harbor/src/common/utils"
 	configCtl "github.com/goharbor/harbor/src/controller/config"
 	_ "github.com/goharbor/harbor/src/controller/event/handler"
 	"github.com/goharbor/harbor/src/controller/health"
@@ -99,7 +100,11 @@ func updateInitPasswordWithMgr(ctx context.Context, userMgr pkguser.Manager, use
 	if err != nil {
 		return fmt.Errorf("failed to get user, userID: %d %v", userID, err)
 	}
-	if user.Salt == "" {
+	// Older versions stored the hash of an empty password if none was configured
+	if user.Salt == "" || user.Password == utils.Encrypt("", user.Salt, user.PasswordVersion) {
+		if password == "" {
+			return fmt.Errorf("user id: %d has no password and can't log in, set HARBOR_ADMIN_PASSWORD and restart", userID)
+		}
 		err = userMgr.UpdatePassword(ctx, userID, password)
 		if err != nil {
 			return fmt.Errorf("failed to update user encrypted password, userID: %d, err: %v", userID, err)

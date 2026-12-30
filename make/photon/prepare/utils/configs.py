@@ -172,7 +172,8 @@ def parse_yaml_config(config_file_path, with_trivy):
     config_dict['data_volume'] = configs['data_volume']
 
     # Initial Admin Password
-    config_dict['harbor_admin_password'] = configs["harbor_admin_password"]
+    # It is only used for the first start, so it may be removed from harbor.yml later
+    config_dict['harbor_admin_password'] = configs.get("harbor_admin_password") or ''
 
     # Registry storage configs
     storage_config = configs.get('storage_service') or {}
