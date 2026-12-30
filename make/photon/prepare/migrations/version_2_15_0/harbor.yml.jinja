@@ -527,7 +527,11 @@ external_redis:
   # username:
   {% endif %}
   # sentinel_master_set must be set to support redis+sentinel
+  {% if external_redis.sentinel_master_set is defined %}
+  sentinel_master_set: {{ external_redis.sentinel_master_set }}
+  {% else %}
   #sentinel_master_set:
+  {% endif %}
   {% if external_redis.tlsOptions is defined %}
   #  # tls configuration for redis connection
   #  # only server-authentication is supported
@@ -554,8 +558,16 @@ external_redis:
   # db_index 0 is for core, it's unchangeable
   registry_db_index: {{ external_redis.registry_db_index }}
   jobservice_db_index: {{ external_redis.jobservice_db_index }}
+  {% if external_redis.trivy_db_index is defined %}
+  trivy_db_index: {{ external_redis.trivy_db_index }}
+  {% else %}
   trivy_db_index: 5
+  {% endif %}
+  {% if external_redis.idle_timeout_seconds is defined %}
+  idle_timeout_seconds: {{ external_redis.idle_timeout_seconds }}
+  {% else %}
   idle_timeout_seconds: 30
+  {% endif %}
   {% if external_redis.harbor_db_index is defined %}
   harbor_db_index: {{ redis.harbor_db_index }}
   {% else %}
