@@ -20,6 +20,7 @@ import (
 	"io"
 	"net/http"
 	"net/http/httptest"
+	"strconv"
 	"strings"
 	"testing"
 
@@ -111,11 +112,109 @@ func (m *manifestTestSuite) TestGetManifest() {
 	defer config.DefaultMgr().Set(req.Context(), "cache_enabled", false)
 	req = httptest.NewRequest(http.MethodGet, "/v2/library/hello-world/manifests/", nil)
 	w = &httptest.ResponseRecorder{}
-	mock.OnAnything(m.cachedMgr, "Get").Return([]byte{}, nil)
+	mock.OnAnything(m.cachedMgr, "Get").Return([]byte(`{"schemaVersion":2}`), nil)
 	getManifest(w, req)
 	m.Equal(http.StatusOK, w.Code)
 	m.Equal("sha256:418fb88ec412e340cdbef913b8ca1bbe8f9e8dc705f9617414c1f2c8db980180", w.Header().Get("Docker-Content-Digest"))
 	m.cachedMgr.AssertCalled(m.T(), "Get", mock.Anything, mock.Anything)
+}
+
+func (m *manifestTestSuite) TestGetManifestWriteBackCache() {
+	manifest := `{"schemaVersion":2}`
+	dgt := digest.FromString(manifest).String()
+	location := "/v2/library/hello-world/manifests/" + dgt
+
+	cases := []struct {
+		name   string
+		code   int
+		body   string
+		cached bool
+	}{
+		{name: "200 with manifest", code: http.StatusOK, body: manifest, cached: true},
+		{name: "200 with empty body", code: http.StatusOK},
+		{name: "301 with empty body", code: http.StatusMovedPermanently},
+		{name: "301 with body", code: http.StatusMovedPermanently, body: "Moved Permanently"},
+	}
+	for _, c := range cases {
+		m.Run(c.name, func() {
+			m.SetupTest()
+			cachedMgr := &testmanifest.CachedManager{}
+			pkg.ManifestMgr = cachedMgr
+
+			art := &artifact.Artifact{}
+			art.Digest = dgt
+			mock.OnAnything(m.artCtl, "GetByReference").Return(art, nil)
+			mock.OnAnything(cachedMgr, "Get").Return(nil, errors.NotFoundError(nil))
+			mock.OnAnything(cachedMgr, "Save").Return(nil)
+			proxy = http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+				if c.code == http.StatusMovedPermanently {
+					w.Header().Set("Location", location)
+				}
+				w.WriteHeader(c.code)
+				_, _ = io.WriteString(w, c.body)
+			})
+
+			req := httptest.NewRequest(http.MethodGet, "/v2/library/hello-world/manifests/", nil)
+			w := httptest.NewRecorder()
+			config.DefaultMgr().Set(req.Context(), "cache_enabled", true)
+			defer config.DefaultMgr().Set(req.Context(), "cache_enabled", false)
+			getManifest(w, req)
+
+			// the client gets the registry response as is, cached or not
+			m.Equal(c.code, w.Code)
+			m.Equal(c.body, w.Body.String())
+			if c.code == http.StatusMovedPermanently {
+				m.Equal(location, w.Header().Get("Location"))
+			}
+			if c.cached {
+				cachedMgr.AssertCalled(m.T(), "Save", mock.Anything, dgt, []byte(manifest))
+			} else {
+				cachedMgr.AssertNotCalled(m.T(), "Save", mock.Anything, mock.Anything, mock.Anything)
+			}
+		})
+	}
+}
+
+func (m *manifestTestSuite) TestGetManifestEmptyCacheEntry() {
+	manifest := `{"schemaVersion":2}`
+	dgt := digest.FromString(manifest).String()
+
+	for _, method := range []string{http.MethodGet, http.MethodHead} {
+		m.Run(method, func() {
+			m.SetupTest()
+			cachedMgr := &testmanifest.CachedManager{}
+			pkg.ManifestMgr = cachedMgr
+
+			art := &artifact.Artifact{}
+			art.Digest = dgt
+			mock.OnAnything(m.artCtl, "GetByReference").Return(art, nil)
+			mock.OnAnything(cachedMgr, "Get").Return([]byte{}, nil)
+			mock.OnAnything(cachedMgr, "Save").Return(nil)
+			proxy = http.HandlerFunc(func(w http.ResponseWriter, req *http.Request) {
+				w.Header().Set("Content-Length", strconv.Itoa(len(manifest)))
+				w.WriteHeader(http.StatusOK)
+				if req.Method == http.MethodGet {
+					_, _ = io.WriteString(w, manifest)
+				}
+			})
+
+			req := httptest.NewRequest(method, "/v2/library/hello-world/manifests/", nil)
+			w := httptest.NewRecorder()
+			config.DefaultMgr().Set(req.Context(), "cache_enabled", true)
+			defer config.DefaultMgr().Set(req.Context(), "cache_enabled", false)
+			getManifest(w, req)
+
+			// the response comes from the registry, and a GET replaces the empty entry
+			m.Equal(http.StatusOK, w.Code)
+			m.Equal(strconv.Itoa(len(manifest)), w.Header().Get("Content-Length"))
+			if method == http.MethodGet {
+				m.Equal(manifest, w.Body.String())
+				cachedMgr.AssertCalled(m.T(), "Save", mock.Anything, dgt, []byte(manifest))
+			} else {
+				cachedMgr.AssertNotCalled(m.T(), "Save", mock.Anything, mock.Anything, mock.Anything)
+			}
+		})
+	}
 }
 
 func (m *manifestTestSuite) TestDeleteManifest() {
