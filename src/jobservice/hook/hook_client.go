@@ -39,6 +39,35 @@ type Client interface {
 	SendEvent(evt *Event) error
 }
 
+// errTaskGone means core reported that the task of the event does not exist
+// any more, e.g. because the execution sweep removed it. Sending the event
+// again cannot succeed.
+var errTaskGone = errors.New("the task of the hook event no longer exists")
+
+// isTaskGone reports whether err means the task of the event is gone.
+func isTaskGone(err error) bool {
+	return errors.Is(err, errTaskGone)
+}
+
+// isNotFoundPayload reports whether body is a core error response with the
+// NOT_FOUND code, as opposed to a 404 from a proxy or router.
+func isNotFoundPayload(body []byte) bool {
+	var payload struct {
+		Errors []struct {
+			Code string `json:"code"`
+		} `json:"errors"`
+	}
+	if err := json.Unmarshal(body, &payload); err != nil {
+		return false
+	}
+	for _, e := range payload.Errors {
+		if e.Code == "NOT_FOUND" {
+			return true
+		}
+	}
+	return false
+}
+
 // Client is used to post the related data to the interested parties.
 type basicClient struct {
 	client *http.Client
@@ -145,6 +174,9 @@ func (bc *basicClient) SendEvent(evt *Event) error {
 			dt, err := io.ReadAll(res.Body)
 			if err != nil {
 				return err
+			}
+			if res.StatusCode == http.StatusNotFound && isNotFoundPayload(dt) {
+				return fmt.Errorf("%w: %s", errTaskGone, dt)
 			}
 			return errors.New(string(dt))
 		}

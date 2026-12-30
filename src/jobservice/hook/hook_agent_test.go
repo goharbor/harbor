@@ -16,6 +16,7 @@ package hook
 
 import (
 	"context"
+	"fmt"
 	"testing"
 	"time"
 
@@ -145,4 +146,39 @@ type mockClient struct {
 func (mc *mockClient) SendEvent(evt *Event) error {
 	args := mc.Called(evt)
 	return args.Error(0)
+}
+
+// TestEventSendingTaskGone checks that an event for a task that core no longer
+// has is ACKed instead of retried, so the reaper does not fire it again.
+func (suite *HookAgentTestSuite) TestEventSendingTaskGone() {
+	suite.prepareData()
+	mc := &mockClient{}
+	mc.On("SendEvent", suite.event).Return(fmt.Errorf("%w: task not found", errTaskGone))
+	suite.agent.client = mc
+
+	err := suite.agent.Trigger(suite.event)
+	suite.Error(err)
+
+	mc.AssertNumberOfCalls(suite.T(), "SendEvent", 1)
+	suite.checkStatus()
+}
+
+// TestRetryTaskGone checks that a retry stops at the first response saying the
+// task is gone, and ACKs the event.
+func (suite *HookAgentTestSuite) TestRetryTaskGone() {
+	suite.prepareData()
+	mc := &mockClient{}
+	mc.On("SendEvent", suite.event).Return(fmt.Errorf("%w: task not found", errTaskGone))
+	agent := &basicAgent{
+		context:   context.TODO(),
+		namespace: suite.namespace,
+		client:    mc,
+		redisPool: suite.pool,
+		tokens:    make(chan struct{}, 1),
+	}
+
+	agent.retry(suite.event)
+
+	mc.AssertNumberOfCalls(suite.T(), "SendEvent", 1)
+	suite.checkStatus()
 }
