@@ -69,6 +69,37 @@ func (suite *JobTestSuite) TearDownSuite() {
 	}
 }
 
+// TestValidateRejectsUnsupportedAuthType tests that Validate fails for an unknown auth type
+func TestValidateRejectsUnsupportedAuthType(t *testing.T) {
+	rData, err := (&scanner.Registration{UUID: "uuid", Name: "TestValidate", URL: "https://trivy.com:8080"}).ToJSON()
+	require.NoError(t, err)
+
+	sData, err := (&v1.ScanRequest{
+		Registry: &v1.Registry{URL: "http://localhost:5000", Authorization: "Basic cm9ib3Q6dG9rZW4="},
+		Artifact: &v1.Artifact{Repository: "library/test_job", Digest: "sha256:data", MimeType: v1.MimeTypeDockerArtifact},
+	}).ToJSON()
+	require.NoError(t, err)
+
+	robotData, err := (&robot.Robot{Robot: model.Robot{ID: 1, Name: "robot", Secret: "token"}, Level: "project"}).ToJSON()
+	require.NoError(t, err)
+
+	jp := job.Parameters{
+		JobParamRegistration: rData,
+		JobParameterRequest:  sData,
+		JobParameterMimes:    []any{v1.MimeTypeNativeReport},
+		JobParameterRobot:    robotData,
+	}
+
+	j := &Job{}
+	jp[JobParameterAuthType] = "Basic"
+	require.NoError(t, j.Validate(jp))
+
+	jp[JobParameterAuthType] = "Digest"
+	err = j.Validate(jp)
+	require.Error(t, err)
+	require.Contains(t, err.Error(), "Digest")
+}
+
 // TestJob tests the scan job
 func (suite *JobTestSuite) TestJob() {
 	ctx := &mockjobservice.MockJobContext{}

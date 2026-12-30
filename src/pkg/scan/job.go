@@ -141,7 +141,7 @@ func (j *Job) Validate(params job.Parameters) error {
 	}
 
 	if authType != authorizationBearer && authType != authorizationBasic {
-		return errors.Wrapf(err, "job validate: not support auth type %s", authType)
+		return errors.Errorf("job validate: not support auth type %s", authType)
 	}
 
 	return nil
