@@ -17,9 +17,13 @@ package assembler
 import (
 	"context"
 	"testing"
+	"time"
 
+	testifymock "github.com/stretchr/testify/mock"
 	"github.com/stretchr/testify/suite"
 
+	"github.com/goharbor/harbor/src/lib/q"
+	"github.com/goharbor/harbor/src/pkg/artifact"
 	v1sq "github.com/goharbor/harbor/src/pkg/scan/rest/v1"
 	"github.com/goharbor/harbor/src/pkg/task"
 	"github.com/goharbor/harbor/src/server/v2.0/handler/model"
@@ -135,6 +139,36 @@ func (suite *VulAssemblerTestSuite) TestAssembleSBOMOverviewImageIndex() {
 	err2 := assembler.WithArtifacts(&artifact2).Assemble(context.TODO())
 	suite.Nil(err2)
 	suite.Nil(artifact2.SBOMOverView, "sbom overview should be nil")
+}
+
+func (suite *VulAssemblerTestSuite) TestAssembleSBOMOverviewImageIndexFromExecution() {
+	checker := &scan.Checker{}
+	scanCtl := &scan.Controller{}
+	exeMgr := &mockTask.ExecutionManager{}
+
+	assembler := NewScanReportAssembler(model.NewOverviewOptions(model.WithSBOM(true)), []string{v1sq.MimeTypeNativeReport})
+	assembler.scanChecker = checker
+	assembler.scanCtl = scanCtl
+	assembler.executionMgr = exeMgr
+
+	mock.OnAnything(checker, "IsScannable").Return(true, nil)
+	mock.OnAnything(scanCtl, "GetSummary").Return(map[string]any{}, nil)
+	start := time.Now().Add(-time.Minute)
+	exeMgr.On("List", mock.Anything, testifymock.MatchedBy(func(query *q.Query) bool {
+		return query.PageNumber == 1 && query.PageSize == 1 &&
+			query.Keywords["extra_attrs.artifact.digest"] == "sha256:index" &&
+			len(query.Sorts) == 1 && query.Sorts[0].Key == "ID" && query.Sorts[0].DESC
+	})).Return([]*task.Execution{{ID: 2, Status: "Success", StartTime: start, EndTime: start.Add(30 * time.Second)}}, nil).Once()
+
+	var art model.Artifact
+	art.Digest = "sha256:index"
+	art.RepositoryName = "library/index"
+	art.References = []*artifact.Reference{{ChildID: 2, ChildDigest: "sha256:child"}}
+
+	suite.Require().NoError(assembler.WithArtifacts(&art).Assemble(context.TODO()))
+	suite.Equal("Success", art.SBOMOverView["scan_status"])
+	suite.Equal(int64(30), art.SBOMOverView["duration"])
+	exeMgr.AssertExpectations(suite.T())
 }
 
 func TestVulAssemblerTestSuite(t *testing.T) {

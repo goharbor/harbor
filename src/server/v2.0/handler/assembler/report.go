@@ -39,6 +39,7 @@ func NewScanReportAssembler(option *model.OverviewOptions, mimeTypes []string) *
 		scanCtl:        scan.DefaultController,
 		executionMgr:   task.ExecMgr,
 		mimeTypes:      mimeTypes,
+		collectCache:   scan.NewCollectCache(),
 	}
 }
 
@@ -47,6 +48,8 @@ type ScanReportAssembler struct {
 	scanChecker  scan.Checker
 	scanCtl      scan.Controller
 	executionMgr task.ExecutionManager
+	// collectCache lives as long as the assembler, which is created per request
+	collectCache *scan.CollectCache
 
 	artifacts      []*model.Artifact
 	mimeTypes      []string
@@ -63,6 +66,7 @@ func (assembler *ScanReportAssembler) WithArtifacts(artifacts ...*model.Artifact
 // Assemble assemble vul for the artifacts
 func (assembler *ScanReportAssembler) Assemble(ctx context.Context) error {
 	version := lib.GetAPIVersion(ctx)
+	ctx = scan.NewContextWithCollectCache(ctx, assembler.collectCache)
 
 	for _, artifact := range assembler.artifacts {
 		isScannable, err := assembler.scanChecker.IsScannable(ctx, &artifact.Artifact)
@@ -101,7 +105,7 @@ func (assembler *ScanReportAssembler) Assemble(ctx context.Context) error {
 				if len(artifact.References) == 0 {
 					continue
 				}
-				log.Warningf("overview is empty, retrieve sbom status from execution")
+				log.Debugf("sbom overview of %s@%s is empty, retrieve sbom status from execution", artifact.RepositoryName, artifact.Digest)
 				// Get latest execution with digest, repository, and scan type is sbom, the status is the scan status
 				query := q.New(
 					q.KeyWords{"extra_attrs.artifact.digest": artifact.Digest,
@@ -109,6 +113,8 @@ func (assembler *ScanReportAssembler) Assemble(ctx context.Context) error {
 						"extra_attrs.enabled_capabilities.type": "sbom"})
 				// sort by ID desc to get the latest execution
 				query.Sorts = []*q.Sort{q.NewSort("ID", true)}
+				query.PageNumber = 1
+				query.PageSize = 1
 				execs, err := assembler.executionMgr.List(ctx, query)
 				if err != nil {
 					log.Warningf("get scan summary of artifact %s@%s for %s failed, error:%v", artifact.RepositoryName, artifact.Digest, v1.MimeTypeSBOMReport, err)

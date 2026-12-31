@@ -19,6 +19,7 @@ import (
 	"testing"
 	"time"
 
+	lru "github.com/hashicorp/golang-lru"
 	v1 "github.com/opencontainers/image-spec/specs-go/v1"
 	"github.com/stretchr/testify/mock"
 	"github.com/stretchr/testify/suite"
@@ -947,6 +948,42 @@ func (c *controllerTestSuite) TestIsIntoto() {
 	isIntoto2, err := c.ctl.HasUnscannableLayer(context.Background(), "sha256: 8888")
 	c.Nil(err)
 	c.False(isIntoto2)
+}
+
+func (c *controllerTestSuite) TestHasUnscannableLayerCache() {
+	cache, err := lru.New(10)
+	c.Require().NoError(err)
+	c.ctl.unscannableCache = cache
+
+	// blobs not associated completely yet: not cached
+	c.blobMgr.On("GetByArt", mock.Anything, "sha256:pending").Return([]*models.Blob{
+		{Digest: "sha256:layer", ContentType: "application/vnd.oci.image.layer.v1.tar+gzip"},
+	}, nil).Twice()
+	for range 2 {
+		unscannable, err := c.ctl.HasUnscannableLayer(context.Background(), "sha256:pending")
+		c.Require().NoError(err)
+		c.False(unscannable)
+	}
+
+	// the manifest itself is associated: cached
+	c.blobMgr.On("GetByArt", mock.Anything, "sha256:image").Return([]*models.Blob{
+		{Digest: "sha256:image", ContentType: "application/vnd.oci.image.manifest.v1+json"},
+		{Digest: "sha256:layer", ContentType: "application/vnd.oci.image.layer.v1.tar+gzip"},
+	}, nil).Once()
+	// an in-toto layer is found: cached
+	c.blobMgr.On("GetByArt", mock.Anything, "sha256:intoto").Return([]*models.Blob{
+		{Digest: "sha256:statement", ContentType: "application/vnd.in-toto+json"},
+	}, nil).Once()
+	for range 2 {
+		unscannable, err := c.ctl.HasUnscannableLayer(context.Background(), "sha256:image")
+		c.Require().NoError(err)
+		c.False(unscannable)
+
+		unscannable, err = c.ctl.HasUnscannableLayer(context.Background(), "sha256:intoto")
+		c.Require().NoError(err)
+		c.True(unscannable)
+	}
+	c.blobMgr.AssertExpectations(c.T())
 }
 
 func TestControllerTestSuite(t *testing.T) {
