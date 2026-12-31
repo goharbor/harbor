@@ -21,7 +21,6 @@ import (
 	"time"
 
 	"github.com/docker/distribution/registry/auth/token"
-	"github.com/docker/libtrust"
 	"github.com/golang-jwt/jwt/v5"
 
 	"github.com/goharbor/harbor/src/common/models"
@@ -32,10 +31,6 @@ import (
 	"github.com/goharbor/harbor/src/lib/log"
 	tokenpkg "github.com/goharbor/harbor/src/pkg/token"
 	v2 "github.com/goharbor/harbor/src/pkg/token/claims/v2"
-)
-
-const (
-	signingMethod = "RS256"
 )
 
 var (
@@ -111,7 +106,7 @@ func filterAccess(ctx context.Context, access []*token.ResourceActions,
 
 // MakeToken makes a valid jwt token based on parms.
 func MakeToken(ctx context.Context, username, service string, access []*token.ResourceActions) (*models.Token, error) {
-	options, err := tokenpkg.NewOptions(signingMethod, v2.Issuer, privateKey)
+	options, err := tokenpkg.NewOptionsForKey(v2.Issuer, privateKey)
 	if err != nil {
 		return nil, err
 	}
@@ -139,11 +134,11 @@ func MakeToken(ctx context.Context, username, service string, access []*token.Re
 	}
 	// Add kid to token header for compatibility with docker distribution's code
 	// see https://github.com/docker/distribution/blob/release/2.7/registry/auth/token/token.go#L197
-	k, err := libtrust.UnmarshalPrivateKeyPEM(options.PrivateKey)
+	kid, err := options.KeyID()
 	if err != nil {
 		return nil, err
 	}
-	tok.Header["kid"] = k.KeyID()
+	tok.Header["kid"] = kid
 
 	rawToken, err := tok.Raw()
 	if err != nil {
