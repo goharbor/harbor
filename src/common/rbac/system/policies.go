@@ -74,6 +74,13 @@ var (
 		{Resource: rbac.ResourceScanAll, Action: rbac.ActionList},
 		{Resource: rbac.ResourceScanAll, Action: rbac.ActionStop},
 
+		{Resource: rbac.ResourceScanPolicy, Action: rbac.ActionCreate},
+		{Resource: rbac.ResourceScanPolicy, Action: rbac.ActionRead},
+		{Resource: rbac.ResourceScanPolicy, Action: rbac.ActionUpdate},
+		{Resource: rbac.ResourceScanPolicy, Action: rbac.ActionDelete},
+		{Resource: rbac.ResourceScanPolicy, Action: rbac.ActionList},
+		{Resource: rbac.ResourceScanPolicy, Action: rbac.ActionStop},
+
 		{Resource: rbac.ResourceSystemVolumes, Action: rbac.ActionRead},
 
 		{Resource: rbac.ResourceLdapUser, Action: rbac.ActionCreate},

@@ -19,6 +19,7 @@ import (
 
 	"github.com/goharbor/harbor/src/controller/artifact"
 	"github.com/goharbor/harbor/src/jobservice/job"
+	"github.com/goharbor/harbor/src/lib/q"
 	allowlist "github.com/goharbor/harbor/src/pkg/allowlist/models"
 	"github.com/goharbor/harbor/src/pkg/scan/dao/scan"
 	"github.com/goharbor/harbor/src/pkg/scan/vuln"
@@ -36,6 +37,10 @@ type Vulnerable struct {
 func (v *Vulnerable) IsScanSuccess() bool {
 	return v.ScanStatus == job.SuccessStatus.String()
 }
+
+// ArtifactMatcher reports whether an artifact listed by ScanArtifacts should be scanned.
+// An error ends the run and marks its execution as Error.
+type ArtifactMatcher func(ctx context.Context, artifact *artifact.Artifact) (bool, error)
 
 // Controller provides the related operations for triggering scan.
 type Controller interface {
@@ -107,7 +112,23 @@ type Controller interface {
 	//     error  : non nil error if any errors occurred
 	ScanAll(ctx context.Context, trigger string, async bool) (int64, error)
 
-	// StopScanAll stops the scanAll
+	// ScanArtifacts creates an execution with the vendor type and ID, then scans in the background
+	// every artifact listed by the query that the matcher accepts, each as a task of that execution.
+	// A nil query lists all artifacts except accessories, and a nil matcher accepts every listed
+	// artifact. The extra attributes are stored on the execution. Stop the execution with StopScanAll.
+	// A run ended early by a list or matcher error is reported as an Error execution.
+	//
+	//   Returns:
+	//     int64  : the ID of the execution
+	//     error  : non nil error if any errors occurred
+	ScanArtifacts(ctx context.Context, vendorType string, vendorID int64, trigger string, query *q.Query, match ArtifactMatcher, extra map[string]any) (int64, error)
+
+	// IsSubmitting reports whether an execution started by ScanArtifacts is still listing artifacts
+	// and submitting scan jobs. Its status is refreshed from its tasks only, so it can already be
+	// final while more jobs are still to come.
+	IsSubmitting(ctx context.Context, executionID int64) bool
+
+	// StopScanAll stops the scanAll, or an execution started by ScanArtifacts
 	//
 	//   Arguments:
 	//     ctx context.Context : the context for this method

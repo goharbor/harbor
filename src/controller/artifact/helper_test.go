@@ -16,6 +16,7 @@ package artifact
 
 import (
 	"context"
+	"errors"
 	"testing"
 
 	"github.com/stretchr/testify/mock"
@@ -78,6 +79,48 @@ func (suite *IteratorTestSuite) TestIterator() {
 	}
 
 	suite.Len(artifacts, 8)
+}
+
+func (suite *IteratorTestSuite) TestIteratorWithErr() {
+	artMgr := &artifacttesting.Manager{}
+	accMgr := &accessorytesting.Manager{}
+	Ctl = &controller{artMgr: artMgr, accessoryMgr: accMgr}
+	defer func() { Ctl = suite.ctl }()
+
+	accMgr.On("List", mock.Anything, mock.Anything).Return([]accessorymodel.Accessory{}, nil)
+	artMgr.On("List", mock.Anything, &q.Query{PageNumber: 1, PageSize: 2, Keywords: map[string]any{}}).
+		Return([]*artifact.Artifact{{ID: 1}, {ID: 2}}, nil)
+	listErr := errors.New("database is down")
+	artMgr.On("List", mock.Anything, &q.Query{PageNumber: 2, PageSize: 2, Keywords: map[string]any{}}).
+		Return(nil, listErr)
+
+	arts, errs := IteratorWithErr(context.TODO(), 2, nil, nil)
+	var artifacts []*Artifact
+	for art := range arts {
+		artifacts = append(artifacts, art)
+	}
+
+	suite.Len(artifacts, 2)
+	suite.Equal(listErr, <-errs)
+}
+
+func (suite *IteratorTestSuite) TestIteratorWithErrNoError() {
+	artMgr := &artifacttesting.Manager{}
+	accMgr := &accessorytesting.Manager{}
+	Ctl = &controller{artMgr: artMgr, accessoryMgr: accMgr}
+	defer func() { Ctl = suite.ctl }()
+
+	accMgr.On("List", mock.Anything, mock.Anything).Return([]accessorymodel.Accessory{}, nil)
+	artMgr.On("List", mock.Anything, mock.Anything).Return([]*artifact.Artifact{{ID: 1}}, nil)
+
+	arts, errs := IteratorWithErr(context.TODO(), 2, nil, nil)
+	count := 0
+	for range arts {
+		count++
+	}
+
+	suite.Equal(1, count)
+	suite.NoError(<-errs)
 }
 
 func TestIteratorTestSuite(t *testing.T) {
