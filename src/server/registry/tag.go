@@ -16,11 +16,13 @@ package registry
 
 import (
 	"net/http"
+	"strings"
+	"unicode/utf8"
 
 	"github.com/goharbor/harbor/src/controller/repository"
 	"github.com/goharbor/harbor/src/controller/tag"
+	"github.com/goharbor/harbor/src/lib/errors"
 	lib_http "github.com/goharbor/harbor/src/lib/http"
-	"github.com/goharbor/harbor/src/lib/q"
 	"github.com/goharbor/harbor/src/server/registry/util"
 	"github.com/goharbor/harbor/src/server/router"
 )
@@ -50,9 +52,14 @@ type tagHandler struct {
 //	   ]
 //	}
 func (t *tagHandler) ServeHTTP(w http.ResponseWriter, req *http.Request) {
-	n, _, err := util.ParseNAndLastParameters(req)
+	n, last, err := util.ParseNAndLastParameters(req)
 	if err != nil {
 		lib_http.SendError(w, err)
+		return
+	}
+	// the database rejects such bytes in a text parameter, and no tag name contains them
+	if !utf8.ValidString(last) || strings.ContainsRune(last, 0) {
+		lib_http.SendError(w, errors.New(nil).WithCode(errors.BadRequestCode).WithMessage("the last must be a valid UTF-8 string without NUL"))
 		return
 	}
 
@@ -68,18 +75,15 @@ func (t *tagHandler) ServeHTTP(w http.ResponseWriter, req *http.Request) {
 		return
 	}
 
-	tags, err := t.tagCtl.List(req.Context(), &q.Query{
-		Keywords: map[string]any{
-			"RepositoryID": repository.RepositoryID,
-		}}, nil)
+	// one name more than requested tells SendListTagsResponse whether to add the "Link" header
+	limit := 0
+	if n != nil {
+		limit = *n + 1
+	}
+	tagNames, err := t.tagCtl.ListNames(req.Context(), repository.RepositoryID, last, limit)
 	if err != nil {
 		lib_http.SendError(w, err)
 		return
-	}
-
-	tagNames := make([]string, len(tags))
-	for i := range tags {
-		tagNames[i] = tags[i].Name
 	}
 
 	util.SendListTagsResponse(w, req, tagNames)
