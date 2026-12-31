@@ -375,12 +375,24 @@ func handleManifest(w http.ResponseWriter, r *http.Request, next http.Handler) e
 		err = proxyManifestGet(ctx, w, proxyCtl, p, art, remote)
 	}
 	if err != nil {
-		if errors.IsNotFoundErr(err) || errors.IsRateLimitError(err) {
-			return err
-		}
-		log.Warningf("Proxy to remote failed, fallback to local repo, error: %v", err)
-		next.ServeHTTP(w, r)
+		return handleProxyManifestError(ctx, w, r, next, proxyCtl, art, err)
 	}
+	return nil
+}
+
+// handleProxyManifestError handles the error of a manifest request to the remote registry, it
+// returns the error when it should be sent to the client, otherwise it serves the local copy
+func handleProxyManifestError(ctx context.Context, w http.ResponseWriter, r *http.Request, next http.Handler, ctl proxy.Controller, art lib.ArtifactInfo, err error) error {
+	if errors.IsNotFoundErr(err) {
+		return err
+	}
+	// The remote registry may accept the check in UseLocalManifest and reject the next request. Use
+	// local if it exists, the same as when the check is rejected, otherwise return the error
+	if errors.IsRateLimitError(err) && !ctl.LocalManifestExist(ctx, art) {
+		return err
+	}
+	log.Warningf("Proxy to remote failed, fallback to local repo, error: %v", err)
+	next.ServeHTTP(w, r)
 	return nil
 }
 

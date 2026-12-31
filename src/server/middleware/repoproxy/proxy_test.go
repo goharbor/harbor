@@ -35,6 +35,7 @@ import (
 	robotSc "github.com/goharbor/harbor/src/common/security/robot"
 	securitySecret "github.com/goharbor/harbor/src/common/security/secret"
 	"github.com/goharbor/harbor/src/controller/project"
+	"github.com/goharbor/harbor/src/controller/proxy"
 	registryCtl "github.com/goharbor/harbor/src/controller/registry"
 	"github.com/goharbor/harbor/src/controller/robot"
 	"github.com/goharbor/harbor/src/lib"
@@ -145,6 +146,50 @@ func TestIsProxySession(t *testing.T) {
 				t.Errorf(`(%v) = %v; want "%v"`, tt.in, got, tt.want)
 			}
 		})
+	}
+}
+
+// localManifestController is a proxy controller that only knows if the manifest is in local
+type localManifestController struct {
+	proxy.Controller
+	exist bool
+}
+
+func (c *localManifestController) LocalManifestExist(context.Context, lib.ArtifactInfo) bool {
+	return c.exist
+}
+
+func TestHandleProxyManifestError(t *testing.T) {
+	rateLimited := liberrors.New("too many requests").WithCode(liberrors.RateLimitCode)
+	notFound := liberrors.NotFoundError(nil)
+	cases := []struct {
+		name       string
+		err        error
+		localExist bool
+		serveLocal bool
+	}{
+		{name: "rate limited, manifest in local", err: rateLimited, localExist: true, serveLocal: true},
+		{name: "rate limited, manifest not in local", err: rateLimited, localExist: false, serveLocal: false},
+		{name: "not found in remote", err: notFound, localExist: true, serveLocal: false},
+		{name: "other error", err: errors.New("connection refused"), localExist: false, serveLocal: true},
+	}
+	for _, tc := range cases {
+		for _, method := range []string{http.MethodHead, http.MethodGet} {
+			t.Run(tc.name+" "+method, func(t *testing.T) {
+				served := false
+				next := http.HandlerFunc(func(http.ResponseWriter, *http.Request) { served = true })
+				r := httptest.NewRequest(method, "/v2/proxy/library/python/manifests/3.15-slim", nil)
+				art := lib.ArtifactInfo{ProjectName: "proxy", Repository: "proxy/library/python", Tag: "3.15-slim"}
+
+				err := handleProxyManifestError(r.Context(), httptest.NewRecorder(), r, next, &localManifestController{exist: tc.localExist}, art, tc.err)
+				require.Equal(t, tc.serveLocal, served)
+				if tc.serveLocal {
+					require.NoError(t, err)
+				} else {
+					require.Equal(t, tc.err, err)
+				}
+			})
+		}
 	}
 }
 
