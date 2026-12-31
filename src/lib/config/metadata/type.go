@@ -109,7 +109,7 @@ func (t *PortType) validate(str string) error {
 	if err != nil {
 		return err
 	}
-	if val < 0 {
+	if val <= 0 {
 		return fmt.Errorf("network port should be greater than 0")
 	}
 
@@ -240,8 +240,14 @@ type DurationType struct {
 }
 
 func (t *DurationType) validate(str string) error {
-	_, err := time.ParseDuration(str)
-	return err
+	dur, err := time.ParseDuration(str)
+	if err != nil {
+		return err
+	}
+	if dur < 0 {
+		return fmt.Errorf("duration should not be negative")
+	}
+	return nil
 }
 
 func (t *DurationType) get(str string) (any, error) {
@@ -280,7 +286,7 @@ func parseInt(str string) (int, error) {
 
 func parseFloat64(str string) (float64, error) {
 	val, err := strconv.ParseFloat(str, 64)
-	if err == nil {
+	if err == nil && !math.IsNaN(val) && !math.IsInf(val, 0) {
 		return val, nil
 	}
 
