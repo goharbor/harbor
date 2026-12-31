@@ -153,9 +153,6 @@ func (a *adapter) FetchArtifacts(filters []*model.Filter) ([]*model.Resource, er
 			if err != nil {
 				return nil, err
 			}
-			if len(vTags) == 0 {
-				continue
-			}
 			tags := []string{}
 			for _, vTag := range vTags {
 				if len(tagFilter) > 0 {
@@ -164,6 +161,9 @@ func (a *adapter) FetchArtifacts(filters []*model.Filter) ([]*model.Resource, er
 					}
 				}
 				tags = append(tags, vTag.Name)
+			}
+			if len(tags) == 0 {
+				continue
 			}
 			info := make(map[string]any)
 			info["location"] = repository.Location

@@ -336,7 +336,7 @@ func (a *adapter) FetchArtifacts(filters []*model.Filter) ([]*model.Resource, er
 				return err
 			}
 
-			if len(tags) > 0 {
+			if len(filterArtifacts) > 0 {
 				rawResources[index] = &model.Resource{
 					Type:     model.ResourceTypeImage,
 					Registry: a.registry,

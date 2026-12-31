@@ -88,3 +88,47 @@ func TestFetchArtifacts(t *testing.T) {
 	})
 	require.Nil(t, err)
 }
+
+func TestFetchArtifactsSkipsReposWithoutMatchingTags(t *testing.T) {
+	cases := []struct {
+		name     string
+		tag      string
+		expected map[string][]string
+	}{
+		{"matches one repo", "3.*", map[string][]string{"library/alpine": {"3.20"}}},
+		{"matches no repo", "nothing", map[string][]string{}},
+		{"matches all repos", "**", map[string][]string{"library/alpine": {"3.20", "edge"}, "library/busybox": {"latest"}}},
+	}
+	for _, c := range cases {
+		t.Run(c.name, func(t *testing.T) {
+			defer gock.Off()
+
+			mockRequest().Get("/v2/repositories/library/").
+				Reply(http.StatusOK).
+				BodyString(`{"next":"","results":[{"namespace":"library","name":"alpine"},{"namespace":"library","name":"busybox"}]}`)
+			mockRequest().Get("/v2/repositories/library/alpine/tags/").
+				Reply(http.StatusOK).
+				BodyString(`{"next":"","results":[{"name":"3.20"},{"name":"edge"}]}`)
+			mockRequest().Get("/v2/repositories/library/busybox/tags/").
+				Reply(http.StatusOK).
+				BodyString(`{"next":"","results":[{"name":"latest"}]}`)
+
+			a := getMockAdapter(t)
+			resources, err := a.FetchArtifacts([]*model.Filter{
+				{Type: model.FilterTypeName, Value: "library/*"},
+				{Type: model.FilterTypeTag, Value: c.tag},
+			})
+			require.Nil(t, err)
+
+			actual := map[string][]string{}
+			for _, resource := range resources {
+				var tags []string
+				for _, artifact := range resource.Metadata.Artifacts {
+					tags = append(tags, artifact.Tags...)
+				}
+				actual[resource.Metadata.Repository.Name] = tags
+			}
+			assert.Equal(t, c.expected, actual)
+		})
+	}
+}
