@@ -589,7 +589,7 @@ export class CreateEditRuleComponent implements OnInit, OnDestroy {
             );
         } else {
             this.repService
-                .updateReplicationRule(this.policyId, this.ruleForm.value)
+                .updateReplicationRule(this.policyId, copyRuleForm)
                 .subscribe(
                     () => {
                         this.translateService

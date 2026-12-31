@@ -35,6 +35,7 @@ import { Registry } from '../../../../../../../ng-swagger-gen/models/registry';
 import { ReplicationPolicy } from '../../../../../../../ng-swagger-gen/models/replication-policy';
 import { ReplicationExecution } from '../../../../../../../ng-swagger-gen/models/replication-execution';
 import { Router } from '@angular/router';
+import { BandwidthUnit } from '../../replication';
 
 describe('CreateEditRuleComponent (inline template)', () => {
     let mockRules: ReplicationPolicy[] = [
@@ -197,6 +198,7 @@ describe('CreateEditRuleComponent (inline template)', () => {
     let comp: CreateEditRuleComponent;
     const fakedErrorHandler = {
         error() {},
+        info() {},
     };
     const fakedReplicationService = {
         getReplicationRule() {
@@ -220,6 +222,9 @@ describe('CreateEditRuleComponent (inline template)', () => {
         },
         getRegistryInfo() {
             return of(mockRegistryInfo).pipe(delay(0));
+        },
+        updateReplicationRule(id: number, rule: ReplicationPolicy) {
+            return of({});
         },
     };
     const fakedEndpointService = {
@@ -304,6 +309,24 @@ describe('CreateEditRuleComponent (inline template)', () => {
         tick(5000);
         expect(comp.targetList.length).toBe(4);
     }));
+
+    it('onSubmit should convert the MB speed to KB when updating a rule', () => {
+        const updateSpy = spyOn(
+            fakedReplicationService,
+            'updateReplicationRule'
+        ).and.callThrough();
+        comp.policyId = 1;
+        comp.selectedUnit = BandwidthUnit.MB;
+        comp.ruleForm.get('speed').setValue(10);
+        comp.ruleForm.get('trigger').get('type').setValue('manual');
+
+        comp.onSubmit();
+
+        expect(updateSpy).toHaveBeenCalledTimes(1);
+        expect(updateSpy.calls.mostRecent().args[0]).toEqual(1);
+        // The form shows 10 MB; the API stores speed in KB/s.
+        expect(updateSpy.calls.mostRecent().args[1].speed).toEqual(10240);
+    });
 
     it('goToLabels should close the modal and navigate to /harbor/labels', () => {
         const router = TestBed.inject(Router);
