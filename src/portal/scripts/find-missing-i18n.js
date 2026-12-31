@@ -2,7 +2,8 @@
  * Script to find missing i18n translation keys in Harbor portal.
  * Scans HTML and TypeScript files for translation key usage and compares
  * against defined keys in language JSON files.
- * Also verifies all language files have the same keys as en-us.
+ * Also verifies all language files have the same keys as en-us and use the
+ * same {{ }} placeholders as en-us for each key.
  *
  * Usage: node scripts/find-missing-i18n.js
  */
@@ -154,6 +155,70 @@ function checkLangFileSync(enKeys) {
 }
 
 /**
+ * Recursively collect the string values of a nested JSON object by key.
+ */
+function extractValues(obj, prefix, values) {
+    values = values || {};
+    for (const key of Object.keys(obj)) {
+        const value = obj[key];
+        const fullKey = prefix ? prefix + '.' + key : key;
+        if (typeof value === 'object' && value !== null) {
+            extractValues(value, fullKey, values);
+        } else if (typeof value === 'string') {
+            values[fullKey] = value;
+        }
+    }
+    return values;
+}
+
+/**
+ * Get the sorted {{ }} placeholder names of a translation string.
+ */
+function getPlaceholders(text) {
+    const names = [];
+    const regex = /\{\{\s*([^{}]*?)\s*\}\}/g;
+    let match;
+    while ((match = regex.exec(text)) !== null) {
+        names.push(match[1]);
+    }
+    return names.sort();
+}
+
+/**
+ * Check that every translation uses the same placeholders as en-us, so no
+ * value passed by the portal is dropped or shown as a raw {{ }} token.
+ */
+function checkPlaceholders(enLang) {
+    const enValues = extractValues(enLang);
+    const langFiles = getOtherLangFiles();
+    const issues = [];
+
+    for (let i = 0; i < langFiles.length; i++) {
+        const langFile = langFiles[i];
+        const langPath = path.join(LANG_DIR, langFile);
+        const langValues = extractValues(
+            JSON.parse(fs.readFileSync(langPath, 'utf-8'))
+        );
+        for (const key of Object.keys(enValues)) {
+            if (typeof langValues[key] !== 'string') {
+                continue;
+            }
+            const expected = getPlaceholders(enValues[key]);
+            const actual = getPlaceholders(langValues[key]);
+            if (expected.join(',') !== actual.join(',')) {
+                issues.push({
+                    file: langFile,
+                    key: key,
+                    expected: expected,
+                    actual: actual,
+                });
+            }
+        }
+    }
+    return issues;
+}
+
+/**
  * Main function
  */
 function main() {
@@ -234,6 +299,27 @@ function main() {
             }
         }
         console.log('\nTotal keys missing across all language files: ' + syncResult.totalMissing);
+    }
+
+    // Check that all language files use the same placeholders as en-us
+    console.log('\n=== PLACEHOLDER CHECK ===\n');
+    const placeholderIssues = checkPlaceholders(enLang);
+
+    if (placeholderIssues.length === 0) {
+        console.log('All translations use the same placeholders as en-us!\n');
+    } else {
+        hasErrors = true;
+        for (let i = 0; i < placeholderIssues.length; i++) {
+            const item = placeholderIssues[i];
+            const actual = item.actual.join(', ');
+            const expected = item.expected.join(', ');
+            console.log(
+                `${item.file}: ${item.key} uses [${actual}], en-us uses [${expected}]`
+            );
+        }
+        console.log(
+            '\nTotal placeholder mismatches: ' + placeholderIssues.length
+        );
     }
 
     if (hasErrors) {
