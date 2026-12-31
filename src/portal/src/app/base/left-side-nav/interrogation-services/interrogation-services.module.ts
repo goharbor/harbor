@@ -30,6 +30,9 @@ import { VulnerabilitySummaryComponent } from './vulnerability-database/vulnerab
 import { VulnerabilityFilterComponent } from './vulnerability-database/vulnerability-filter/vulnerability-filter.component';
 import { SecurityHubComponent } from './vulnerability-database/security-hub.component';
 import { SingleBarComponent } from './vulnerability-database/single-bar/single-bar.component';
+import { ScanPolicyListComponent } from './vulnerability/scan-policy/scan-policy-list.component';
+import { ScanPolicyModalComponent } from './vulnerability/scan-policy/scan-policy-modal.component';
+import { ScanPolicyExecutionsComponent } from './vulnerability/scan-policy/scan-policy-executions.component';
 
 const routes: Routes = [
     {
@@ -69,6 +72,9 @@ const routes: Routes = [
         VulnerabilitySummaryComponent,
         SecurityHubComponent,
         SingleBarComponent,
+        ScanPolicyListComponent,
+        ScanPolicyModalComponent,
+        ScanPolicyExecutionsComponent,
     ],
     providers: [
         ScanAllRepoService,

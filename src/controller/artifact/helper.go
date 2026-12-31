@@ -21,11 +21,24 @@ import (
 	"github.com/goharbor/harbor/src/lib/q"
 )
 
-// Iterator returns the iterator to fetch all artifacts with query
+// Iterator returns the iterator to fetch all artifacts with query.
+// A list error is logged and ends the iteration; use IteratorWithErr to observe it.
 func Iterator(ctx context.Context, chunkSize int, query *q.Query, option *Option) <-chan *Artifact {
+	ch, _ := IteratorWithErr(ctx, chunkSize, query, option)
+	return ch
+}
+
+// IteratorWithErr is like Iterator, but it also returns an error channel. Once the
+// artifact channel is closed, the error channel yields the error that ended the
+// iteration early (a list error or the context error), or nil when every artifact
+// was listed.
+func IteratorWithErr(ctx context.Context, chunkSize int, query *q.Query, option *Option) (<-chan *Artifact, <-chan error) {
 	ch := make(chan *Artifact, chunkSize)
+	errCh := make(chan error, 1)
 
 	go func() {
+		// close the artifact channel first, so the error is ready once ranging over it ends
+		defer close(errCh)
 		defer close(ch)
 
 		clone := q.MustClone(query)
@@ -36,6 +49,7 @@ func Iterator(ctx context.Context, chunkSize int, query *q.Query, option *Option
 			artifacts, err := Ctl.List(ctx, clone, option)
 			if err != nil {
 				log.G(ctx).Errorf("list artifacts failed, error: %v", err)
+				errCh <- err
 				return
 			}
 
@@ -43,6 +57,7 @@ func Iterator(ctx context.Context, chunkSize int, query *q.Query, option *Option
 				select {
 				case <-ctx.Done():
 					log.G(ctx).Errorf("context done, list artifacts exited, error: %v", ctx.Err())
+					errCh <- ctx.Err()
 					return
 				case ch <- artifact:
 					continue
@@ -57,5 +72,5 @@ func Iterator(ctx context.Context, chunkSize int, query *q.Query, option *Option
 		}
 	}()
 
-	return ch
+	return ch, errCh
 }

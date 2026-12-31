@@ -77,6 +77,7 @@ const (
 	ResourceReplicationAdapter = Resource("replication-adapter")
 	ResourceReplicationPolicy  = Resource("replication-policy")
 	ResourceScanAll            = Resource("scan-all")
+	ResourceScanPolicy         = Resource("scan-policy")
 	ResourceSystemVolumes      = Resource("system-volumes")
 	ResourcePurgeAuditLog      = Resource("purge-audit")
 	ResourceExportCVE          = Resource("export-cve")

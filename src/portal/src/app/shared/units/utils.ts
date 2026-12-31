@@ -1123,4 +1123,6 @@ export enum PageSizeMapKeys {
     SCHEDULE_LIST_COMPONENT = 'ScheduleListComponent',
     PENDING_LIST_COMPONENT = 'PendingListComponent',
     SECURITY_HUB_VUL = 'SecurityHubComponent',
+    SCAN_POLICY_COMPONENT = 'ScanPolicyComponent',
+    SCAN_POLICY_COMPONENT_EXECUTIONS = 'ScanPolicyComponentExecutions',
 }

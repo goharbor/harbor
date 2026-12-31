@@ -288,7 +288,8 @@ func (s *scanAllAPI) getLatestScanAllExecution(ctx context.Context, trigger ...s
 	return executions[0], nil
 }
 
-func (s *scanAllAPI) requireScanEnabled(ctx context.Context) error {
+// requireDefaultScanner returns a precondition error when no default scanner is configured.
+func requireDefaultScanner(ctx context.Context, scannerCtl scanner.Controller) error {
 	kws := make(map[string]any)
 	kws["is_default"] = true
 
@@ -296,7 +297,7 @@ func (s *scanAllAPI) requireScanEnabled(ctx context.Context) error {
 		Keywords: kws,
 	}
 
-	l, err := s.scannerCtl.ListRegistrations(ctx, query)
+	l, err := scannerCtl.ListRegistrations(ctx, query)
 	if err != nil {
 		return errors.Wrap(err, "check if scan is enabled")
 	}
@@ -312,7 +313,7 @@ func (s *scanAllAPI) requireAccess(ctx context.Context, action rbac.Action) erro
 	if err := s.RequireSystemAccess(ctx, action, rbac.ResourceScanAll); err != nil {
 		return err
 	}
-	if err := s.requireScanEnabled(ctx); err != nil {
+	if err := requireDefaultScanner(ctx, s.scannerCtl); err != nil {
 		return err
 	}
 	return nil
