@@ -131,4 +131,17 @@ func TestFetchImages(t *testing.T) {
 	require.Nil(t, err)
 	require.Equal(t, 1, len(resources))
 	require.Equal(t, 2, len(resources[0].Metadata.Vtags))
+
+	resources, err = adapter.FetchArtifacts([]*model.Filter{
+		{
+			Type:  model.FilterTypeName,
+			Value: "library/dockers",
+		},
+		{
+			Type:  model.FilterTypeTag,
+			Value: "no-such-tag",
+		},
+	})
+	require.Nil(t, err)
+	require.Empty(t, resources)
 }
