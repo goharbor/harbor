@@ -176,15 +176,52 @@ func parseList(value string, c rune) ([]any, error) {
 		return nil, fmt.Errorf(`and list must start with "(" and end with ")"`)
 	}
 	var vs []any
-
-	for str := range strings.SplitSeq(value[1:length-1], " ") {
-		v := parseValue(str)
+	var token strings.Builder
+	var quote byte
+	flush := func() {
+		if token.Len() == 0 {
+			return
+		}
+		v := parseValue(token.String())
+		token.Reset()
 		if s, ok := v.(string); ok && len(s) == 0 {
-			continue
+			return
 		}
 		vs = append(vs, v)
 	}
+	for i := 1; i < length-1; i++ {
+		ch := value[i]
+		switch {
+		case quote != 0:
+			token.WriteByte(ch)
+			if ch == quote && endsValue(value, i) {
+				quote = 0
+			}
+		case token.Len() == 0 && (ch == '"' || ch == '\'') && hasClosingQuote(value, i, ch):
+			quote = ch
+			token.WriteByte(ch)
+		case ch == ' ':
+			flush()
+		default:
+			token.WriteByte(ch)
+		}
+	}
+	flush()
 	return vs, nil
+}
+
+func hasClosingQuote(value string, start int, quote byte) bool {
+	for i := start + 1; i < len(value)-1; i++ {
+		if value[i] == quote && endsValue(value, i) {
+			return true
+		}
+	}
+	return false
+}
+
+// endsValue reports whether the character at i is the last one of a list value
+func endsValue(value string, i int) bool {
+	return i == len(value)-2 || value[i+1] == ' '
 }
 
 // try to parse value as time first, then integer, and last string
