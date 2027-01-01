@@ -44,11 +44,10 @@ func Handle(ctx context.Context, event *Event) error {
 	default:
 		return fmt.Errorf("unsupported event type %s", event.Type)
 	}
-	if err != nil {
-		return err
-	}
-
 	if len(policies) == 0 {
+		if err != nil {
+			return err
+		}
 		log.Debugf("no policy found for the event %v, do nothing", event)
 		return nil
 	}
@@ -57,14 +56,20 @@ func Handle(ctx context.Context, event *Event) error {
 		ctx = context.WithValue(ctx, operator.ContextKey{}, event.Operator)
 	}
 
+	// one failing policy must not stop the others
+	var errs []error
+	if err != nil {
+		errs = append(errs, err)
+	}
 	for _, policy := range policies {
 		id, err := replication.Ctl.Start(ctx, policy, event.Resource, task.ExecutionTriggerEvent)
 		if err != nil {
-			return err
+			errs = append(errs, fmt.Errorf("failed to start replication policy %d: %w", policy.ID, err))
+			continue
 		}
 		log.Debugf("%s event received, the replication execution %d started", event.Type, id)
 	}
-	return nil
+	return errors.Join(errs...)
 }
 
 func getRelatedPolicies(ctx context.Context, resource *model.Resource) ([]*repctlmodel.Policy, error) {
@@ -78,6 +83,7 @@ func getRelatedPolicies(ctx context.Context, resource *model.Resource) ([]*repct
 		return nil, err
 	}
 	result := []*repctlmodel.Policy{}
+	var errs []error
 	for _, policy := range policies {
 		// currently, the events are produced only by local Harbor,
 		// so they should only apply to the policies whose source registry is local Harbor
@@ -91,7 +97,8 @@ func getRelatedPolicies(ctx context.Context, resource *model.Resource) ([]*repct
 
 		resources, err := filter.DoFilterResources([]*model.Resource{resource}, policy.Filters)
 		if err != nil {
-			return nil, err
+			errs = append(errs, fmt.Errorf("failed to evaluate the filters of replication policy %d: %w", policy.ID, err))
+			continue
 		}
 		// doesn't match the filters
 		if len(resources) == 0 {
@@ -100,5 +107,5 @@ func getRelatedPolicies(ctx context.Context, resource *model.Resource) ([]*repct
 
 		result = append(result, policy)
 	}
-	return result, nil
+	return result, errors.Join(errs...)
 }

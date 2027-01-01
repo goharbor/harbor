@@ -48,6 +48,40 @@ func ValidateKind(kind string) error {
 	}
 }
 
+// ValidateDoublestar returns an error when doublestar can't parse the pattern.
+// doublestar.Match itself only reports a malformed part when it reaches it.
+func ValidateDoublestar(s string) error {
+	if !validateDoublestarPattern(s) {
+		return doublestar.ErrBadPattern
+	}
+	// the v1 dependency accepts less than v4: no lone "-" in a class, as in "[a-z-]",
+	// and no ",", "{" or "}" in a class inside braces, as in "{v[1,2],latest}"
+	depth := 0
+	for i := 0; i < len(s); i++ {
+		switch s[i] {
+		case '\\':
+			i++
+		case '{':
+			depth++
+		case '}':
+			depth--
+		case '[':
+			start := i
+			for i++; s[i] != ']'; i++ {
+				if s[i] == '\\' {
+					i++
+				} else if depth > 0 && strings.IndexByte(",{}", s[i]) >= 0 {
+					return doublestar.ErrBadPattern
+				}
+			}
+			if _, err := doublestar.Match(s[start:i+1], "x"); err != nil {
+				return err
+			}
+		}
+	}
+	return nil
+}
+
 // Match returns true if the value matches the pattern according to the kind.
 // Empty pattern matches all (returns true).
 func Match(value, filterPattern, kind string) (bool, error) {

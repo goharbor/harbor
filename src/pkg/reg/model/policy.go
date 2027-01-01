@@ -14,7 +14,10 @@
 
 package model
 
-import "github.com/goharbor/harbor/src/lib/errors"
+import (
+	"github.com/goharbor/harbor/src/lib/errors"
+	"github.com/goharbor/harbor/src/lib/pattern"
+)
 
 // const definition
 const (
@@ -59,6 +62,12 @@ func (f *Filter) Validate() error {
 			if f.Decoration != "" {
 				return errors.New(nil).WithCode(errors.BadRequestCode).
 					WithMessage("only tag and label filter support decoration")
+			}
+		}
+		if f.Type == FilterTypeName || f.Type == FilterTypeTag {
+			if err := pattern.ValidateDoublestar(value); err != nil {
+				return errors.New(nil).WithCode(errors.BadRequestCode).
+					WithMessagef("invalid %s filter %q: %v", f.Type, value, err)
 			}
 		}
 	case FilterTypeLabel:

@@ -17,6 +17,7 @@ package pattern
 import (
 	"testing"
 
+	"github.com/bmatcuk/doublestar"
 	"github.com/stretchr/testify/assert"
 )
 
@@ -241,5 +242,14 @@ func TestMatch(t *testing.T) {
 				assert.Equal(t, tc.want, got)
 			}
 		})
+	}
+}
+
+func TestValidateDoublestar(t *testing.T) {
+	for _, p := range []string{"", "library/**", "{library,harbor}/**", "v2.[4-6].*", "[^a]*", `[a\-z]`, `\[`, "library{/a,/b}", "v[1,2]", `{v[1\,2],latest}`} {
+		assert.NoError(t, ValidateDoublestar(p), p)
+	}
+	for _, p := range []string{"[", "library/[", "{library,other", "a}", "[]", "[a-z-]*", "[-a]", "library/{a,b[-]}", "{v[1,2],latest}", "{[}],a}", `a\`} {
+		assert.ErrorIs(t, ValidateDoublestar(p), doublestar.ErrBadPattern, p)
 	}
 }

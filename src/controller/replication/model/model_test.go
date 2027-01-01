@@ -126,6 +126,30 @@ func TestValidate(t *testing.T) {
 	err = policy.Validate()
 	assert.True(errors.IsErr(err, errors.BadRequestCode))
 
+	// malformed pattern in the name and tag filters
+	for _, filterType := range []string{model.FilterTypeName, model.FilterTypeTag} {
+		for _, value := range []string{"{library,other", "library/["} {
+			policy = &Policy{
+				Name: "policy01",
+				SrcRegistry: &model.Registry{
+					ID: 0,
+				},
+				DestRegistry: &model.Registry{
+					ID: 1,
+				},
+				Filters: []*model.Filter{
+					{
+						Type:  filterType,
+						Value: value,
+					},
+				},
+			}
+			err = policy.Validate()
+			assert.True(errors.IsErr(err, errors.BadRequestCode))
+			assert.ErrorContains(err, filterType+" filter")
+		}
+	}
+
 	// invalid trigger
 	policy = &Policy{
 		Name: "policy01",
