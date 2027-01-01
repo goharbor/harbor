@@ -30,8 +30,7 @@ import { MemberService } from 'ng-swagger-gen/services/member.service';
 import { UserService } from 'ng-swagger-gen/services/user.service';
 import { UserResp } from '../../../../../../ng-swagger-gen/models/user-resp';
 import { UserEntity } from '../../../../../../ng-swagger-gen/models/user-entity';
-import { roleDisplayName } from '../../../../shared/units/role-util';
-import { Role } from '../../../../../../ng-swagger-gen/models/role';
+import { RoleGroup } from '../../../../shared/units/role-util';
 
 @Component({
     selector: 'add-member',
@@ -49,11 +48,7 @@ export class AddMemberComponent implements OnInit, OnDestroy {
     @ViewChild(InlineAlertComponent)
     inlineAlert: InlineAlertComponent;
     @Input() projectId: number;
-    // The parent page loads the role list once and shares it with both the member
-    // and the group dialog, so opening the page issues a single paginated role
-    // fetch instead of one per dialog.
-    @Input() roles: Role[] = [];
-    @Input() rolesLoaded: boolean = false;
+    @Input() roleGroups: RoleGroup[] | null = null;
     @Output() added = new EventEmitter<boolean>();
     isMemberNameValid: boolean = true;
     memberTooltip: string = 'MEMBER.USERNAME_IS_REQUIRED';
@@ -216,19 +211,7 @@ export class AddMemberComponent implements OnInit, OnDestroy {
             this.currentForm &&
             this.currentForm.valid &&
             this.isMemberNameValid &&
-            !this.checkOnGoing &&
-            // Without a loaded role list the picker is empty while roleId still
-            // holds its default, so submitting would silently create a project
-            // admin. Wait for the roles and for a selection that exists in them.
-            this.hasValidRole()
+            !this.checkOnGoing
         );
-    }
-
-    hasValidRole(): boolean {
-        return this.rolesLoaded && this.roles.some(r => r.id === this.roleId);
-    }
-
-    getRoleDisplayName(role: Role): string {
-        return roleDisplayName(role);
     }
 }

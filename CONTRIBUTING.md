@@ -31,8 +31,9 @@ export GOPATH=$HOME/go
 mkdir -p $GOPATH/src/github.com/goharbor
 
 #Get code
-cd $GOPATH/src/github.com/goharbor/harbor
+cd $GOPATH/src/github.com/goharbor
 git clone git@github.com:goharbor/harbor.git
+cd harbor
 
 #Track repository under your personal account
 git config push.default nothing # Anything to avoid pushing to goharbor/harbor by default
@@ -177,7 +178,7 @@ Ensure your GOPATH and PATH have been configured in accordance with the Go envir
 
 #### Web
 
-Harbor web UI is built based on [Clarity](https://vmware.github.io/clarity/) and [Angular](https://angular.io/) web framework. To setup a web UI development environment, please make sure that the [npm](https://www.npmjs.com/get-npm) tool is installed first.
+Harbor web UI is built based on [Clarity](https://clarity.design/) and [Angular](https://angular.io/) web framework. To setup a web UI development environment, please make sure that the [npm](https://www.npmjs.com/get-npm) tool is installed first.
 
 |  Harbor  |  Requires Angular  |  Requires Clarity  |
 |----------|--------------------|--------------------|
@@ -249,19 +250,19 @@ Write code on the new branch in your fork. The coding style used in Harbor is su
 
 Try to limit column width to 120 characters for both code and markdown documents such as this one.
 
-As we are enforcing standards set by [golint](https://github.com/golang/lint), please always run golint on source code before committing your changes. If it reports an issue, in general, the preferred action is to fix the code to comply with the linter's recommendation
-because golint gives suggestions according to the stylistic conventions listed in [Effective Go](https://golang.org/doc/effective_go.html) and the [CodeReviewComments](https://github.com/golang/go/wiki/CodeReviewComments).
+Before committing Go changes, run the project's `golangci-lint` checks from the repository root.
+Use the version required by `GOLANGCI_LINT_VERSION` in the [Makefile](Makefile).
+If the linter is missing or has the wrong version, `make lint` prints the matching installation command.
+
+On a fresh checkout, generate the API code before linting. API generation requires a running Docker daemon.
+
 ```sh
-#Install fgt and golint
-
-go install golang.org/x/lint/golint@latest
-go install github.com/GeertJohan/fgt@latest
-
-#In the #working_dir/harbor, run
-
-go list ./... | grep -v -E 'tests' | xargs -L1 fgt golint
-
+make gen_apis
+make lint
 ```
+
+The `lint` target runs in the Go module under `src/` using its `.golangci.yaml` configuration.
+Fix any reported issues before submitting the pull request.
 
 ## Recommended Make Commands
 
@@ -269,7 +270,7 @@ Harbor provides a Makefile-driven developer workflow. Use these commands during 
 
 ### Testing & Validation
 ```sh
-make go_check      # Run tests, API generation, lint, vet, race, spell checks
+make go_check      # Generate APIs/mocks; check mocks, spelling, comment formatting, and Go lint
 ```
 
 ### Build Specific Services
@@ -360,15 +361,13 @@ curl https://cdn.jsdelivr.net/gh/tommarshall/git-good-commit@v0.6.1/hook.sh > .g
 ```
 
 ### Automated Testing
-Once your pull request has been opened, Harbor will run two CI pipelines against it.
-1. In the travis CI, your source code will be checked via `golint`, `go vet` and `go race` that makes sure the code is readable, safe and correct. Also, all of unit tests will be triggered via `go test` against the pull request. What you need to pay attention to is the travis result and the coverage report.
-* If any failure in travis, you need to figure out whether it is introduced by your commits.
-* If the coverage dramatically declines, then you need to commit a unit test to cover your code.
-2. In the drone CI, the E2E test will be triggered against the pull request. Also, the source code will be checked via `gosec`, and the result is stored in google storage for later analysis. The pipeline is about to build and install harbor from source code, then to run four very basic E2E tests to validate the basic functionalities of Harbor, like:
-* Registry Basic Verification, to validate that the image can be pulled and pushed successfully.
-* Trivy Basic Verification, to validate that the image can be scanned successfully.
-* Notary Basic Verification, to validate that the image can be signed successfully.
-* Ldap Basic Verification, to validate that Harbor can work in LDAP environment.
+
+Check the CI results for your pull request and investigate any failures caused by your changes.
+
+1. For Go changes, the `UTTEST` job in the [GitHub Actions CI workflow](.github/workflows/CI.yml) runs
+   `make go_check`, including `golangci-lint`, then runs the Go unit tests with race detection and coverage.
+   Review the coverage report and add tests for uncovered code.
+2. The `APITEST_*` jobs run end-to-end API tests. The `OFFLINE` job builds the online and offline installers.
 
 ### Push and Create PR
 When ready for review, push your branch to your fork repository on `github.com`:

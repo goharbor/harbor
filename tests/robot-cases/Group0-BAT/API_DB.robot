@@ -48,6 +48,10 @@ Test Case - Manage Project Member
     [Tags]  member
     Harbor API Test  ./tests/apitests/python/test_manage_project_member.py
 
+Test Case - Custom Project Role
+    [Tags]  custom_role
+    Harbor API Test  ./tests/apitests/python/test_custom_role.py
+
 Test Case - User View Logs
     [Tags]  view_logs
     Harbor API Test  ./tests/apitests/python/test_user_view_logs.py

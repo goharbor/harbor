@@ -17,6 +17,7 @@ import { SharedModule } from '../../../shared/shared.module';
 import { MemberComponent } from './member.component';
 import { AddMemberComponent } from './add-member/add-member.component';
 import { AddGroupComponent } from './add-group/add-group.component';
+import { RolePickerComponent } from './role-picker/role-picker.component';
 
 const routes: Routes = [
     {
@@ -25,7 +26,12 @@ const routes: Routes = [
     },
 ];
 @NgModule({
-    declarations: [MemberComponent, AddMemberComponent, AddGroupComponent],
+    declarations: [
+        MemberComponent,
+        AddMemberComponent,
+        AddGroupComponent,
+        RolePickerComponent,
+    ],
     imports: [RouterModule.forChild(routes), SharedModule],
 })
 export class MemberModule {}

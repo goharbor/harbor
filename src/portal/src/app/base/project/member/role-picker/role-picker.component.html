@@ -1,0 +1,32 @@
+@if (roleGroups) {
+<div class="role-radio-list">
+    @for (group of roleGroups; track group.label) { @if (group.roles.length) {
+    <fieldset>
+        <legend>{{ group.label | translate }}</legend>
+        @for (role of group.roles; track role.id) {
+        <clr-radio-wrapper>
+            <input
+                clrRadio
+                type="radio"
+                name="member_role"
+                id="{{ idPrefix }}-{{ role.id }}"
+                [value]="role.id"
+                [checked]="role.id === roleId"
+                [disabled]="disabled"
+                (change)="selectRole(role.id)"
+                (blur)="onTouched()" />
+            <label for="{{ idPrefix }}-{{ role.id }}">
+                {{
+                    role.is_builtin
+                        ? (roleDisplayName(role) | translate)
+                        : role.name
+                }}
+            </label>
+        </clr-radio-wrapper>
+        }
+    </fieldset>
+    } }
+</div>
+} @else {
+<span class="spinner spinner-inline"></span>
+}
