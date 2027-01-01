@@ -1,7 +1,9 @@
 #!/bin/sh
 
 # run the logrotate with user 10000, the state file "/var/lib/logrotate/logrotate.status"
-# is specified to avoid the permission error
+# is specified to avoid the permission error. Use toybox su to switch user
+# instead of sudo: toybox su does not use PAM, which can fail in rootless or
+# user-namespace-nested environments (goharbor/harbor#23156).
 cd /
-sudo -u \#10000 -E /usr/sbin/logrotate -s /var/lib/logrotate/logrotate.status /etc/logrotate.conf
+/usr/bin/toybox su syslog -c '/usr/sbin/logrotate -s /var/lib/logrotate/logrotate.status /etc/logrotate.conf'
 exit 0
