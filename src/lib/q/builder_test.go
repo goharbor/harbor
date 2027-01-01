@@ -15,6 +15,7 @@
 package q
 
 import (
+	"net/url"
 	"reflect"
 	"testing"
 	"time"
@@ -242,6 +243,27 @@ func TestParsePattern(t *testing.T) {
 	require.Nil(t, err)
 	_, ok = v.(string)
 	assert.True(t, ok)
+}
+
+func TestBuildQueryPlus(t *testing.T) {
+	for _, tc := range []struct {
+		rawQuery string
+		want     any
+	}{
+		{"q=name%3DC%2B%2B", "C++"},
+		{"q=name%3D~C%2B", &FuzzyMatchValue{Value: "C+"}},
+		{"q=name%3Drelease+candidate", "release candidate"},
+		{"q=name%253Drelease%2Bcandidate", "release candidate"},
+		{"q=name%253DC%252B%252B", "C++"},
+	} {
+		t.Run(tc.rawQuery, func(t *testing.T) {
+			values, err := url.ParseQuery(tc.rawQuery)
+			require.NoError(t, err)
+			query, err := Build(values.Get("q"), "", 1, 10)
+			require.NoError(t, err)
+			assert.Equal(t, tc.want, query.Keywords["name"])
+		})
+	}
 }
 
 func TestParseKeywords(t *testing.T) {

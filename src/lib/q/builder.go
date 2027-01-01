@@ -52,8 +52,13 @@ func parseKeywords(q string) (map[string]any, error) {
 	if len(q) == 0 {
 		return keywords, nil
 	}
-	// try to escaped the 'q=tags%3Dnil' when to filter tags.
-	if unescapedQuery, err := url.QueryUnescape(q); err == nil {
+	// The HTTP query parser already decoded '+' as space and '%2B' as '+'.
+	// Only apply form decoding again if the whole expression is still escaped.
+	unescape := url.PathUnescape
+	if !strings.Contains(q, "=") {
+		unescape = url.QueryUnescape
+	}
+	if unescapedQuery, err := unescape(q); err == nil {
 		q = unescapedQuery
 	} else {
 		log.Errorf("failed to unescape the query %s: %v", q, err)
