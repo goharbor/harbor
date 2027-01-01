@@ -54,11 +54,11 @@ func (l Links) String() string {
 // e.g. <http://example.com/TheBook/chapter2>; rel="previous"; title="previous chapter" , <http://example.com/TheBook/chapter4>; rel="next"; title="next chapter"
 func ParseLinks(str string) Links {
 	var links Links
-	for lk := range strings.SplitSeq(str, ",") {
+	for _, lk := range splitLinkHeader(str, ',') {
 		link := &Link{
 			Attrs: map[string]string{},
 		}
-		for attr := range strings.SplitSeq(lk, ";") {
+		for _, attr := range splitLinkHeader(lk, ';') {
 			attr = strings.TrimSpace(attr)
 			if len(attr) == 0 {
 				continue
@@ -86,4 +86,36 @@ func ParseLinks(str string) Links {
 		links = append(links, link)
 	}
 	return links
+}
+
+// splitLinkHeader splits a Link header value on sep, ignoring any sep that is
+// inside a <URI-Reference> or a quoted-string. Both may legally contain ","
+// and ";" (RFC 8288), e.g. the links Harbor itself returns for a query such as
+// "q=name=~foo,public=true".
+func splitLinkHeader(s string, sep byte) []string {
+	var parts []string
+	inURL, inQuote := false, false
+	start := 0
+	for i := 0; i < len(s); i++ {
+		switch c := s[i]; {
+		case inQuote:
+			if c == '\\' {
+				i++
+			} else if c == '"' {
+				inQuote = false
+			}
+		case inURL:
+			if c == '>' {
+				inURL = false
+			}
+		case c == '"':
+			inQuote = true
+		case c == '<':
+			inURL = true
+		case c == sep:
+			parts = append(parts, s[start:i])
+			start = i + 1
+		}
+	}
+	return append(parts, s[start:])
 }
