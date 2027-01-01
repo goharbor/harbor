@@ -20,7 +20,6 @@ import (
 	"testing"
 
 	"github.com/docker/distribution"
-	"github.com/docker/distribution/manifest"
 	"github.com/docker/distribution/manifest/manifestlist"
 	"github.com/docker/distribution/manifest/schema2"
 	"github.com/opencontainers/go-digest"
@@ -28,6 +27,8 @@ import (
 
 	"github.com/goharbor/harbor/src/controller/artifact"
 	"github.com/goharbor/harbor/src/lib"
+	libCache "github.com/goharbor/harbor/src/lib/cache"
+	cacheMemory "github.com/goharbor/harbor/src/lib/cache/memory"
 	"github.com/goharbor/harbor/src/testing/mock"
 
 	v1 "github.com/opencontainers/image-spec/specs-go/v1"
@@ -58,52 +59,64 @@ type CacheTestSuite struct {
 	mCache     *ManifestCache
 	mListCache *ManifestListCache
 	local      localInterfaceMock
+	cache      libCache.Cache
 }
 
 func (suite *CacheTestSuite) SetupSuite() {
+	maxManifestListWait = 1
+	sleepIntervalSec = 0
+}
+
+func (suite *CacheTestSuite) SetupTest() {
 	suite.local = localInterfaceMock{}
-	suite.mListCache = &ManifestListCache{local: &suite.local}
+	var err error
+	suite.cache, err = cacheMemory.New(libCache.Options{Codec: libCache.DefaultCodec()})
+	suite.Require().NoError(err)
+	suite.mListCache = &ManifestListCache{local: &suite.local, cache: suite.cache}
 	suite.mCache = &ManifestCache{local: &suite.local}
 }
 
 func (suite *CacheTestSuite) TearDownSuite() {
+	maxManifestListWait = 20
+	sleepIntervalSec = 20
 }
-func (suite *CacheTestSuite) TestUpdateManifestList() {
-	ctx := context.Background()
+
+func dualArchManifestList() (*manifestlist.DeserializedManifestList, string, string) {
 	amdDig := "sha256:1a9ec845ee94c202b2d5da74a24f0ed2058318bfa9879fa541efaecba272e86b"
 	armDig := "sha256:92c7f9c92844bbbb5d0a101b22f7c2a7949e40f8ea90c8b3bc396879d95e899a"
-	manifestList := manifestlist.ManifestList{
-		Versioned: manifest.Versioned{
-			SchemaVersion: 2,
-			MediaType:     manifestlist.MediaTypeManifestList,
-		},
-		Manifests: []manifestlist.ManifestDescriptor{
-			{
-				Descriptor: distribution.Descriptor{
-					Digest:    digest.Digest(amdDig),
-					Size:      3253,
-					MediaType: schema2.MediaTypeManifest,
-				},
-				Platform: manifestlist.PlatformSpec{
-					Architecture: "amd64",
-					OS:           "linux",
-				},
-			}, {
-				Descriptor: distribution.Descriptor{
-					Digest:    digest.Digest(armDig),
-					Size:      3253,
-					MediaType: schema2.MediaTypeManifest,
-				},
-				Platform: manifestlist.PlatformSpec{
-					Architecture: "arm",
-					OS:           "linux",
-				},
+	// FromDescriptors builds a canonical payload so Payload()/UnmarshalManifest work in tests.
+	manList, err := manifestlist.FromDescriptors([]manifestlist.ManifestDescriptor{
+		{
+			Descriptor: distribution.Descriptor{
+				Digest:    digest.Digest(amdDig),
+				Size:      3253,
+				MediaType: schema2.MediaTypeManifest,
+			},
+			Platform: manifestlist.PlatformSpec{
+				Architecture: "amd64",
+				OS:           "linux",
+			},
+		}, {
+			Descriptor: distribution.Descriptor{
+				Digest:    digest.Digest(armDig),
+				Size:      3253,
+				MediaType: schema2.MediaTypeManifest,
+			},
+			Platform: manifestlist.PlatformSpec{
+				Architecture: "arm",
+				OS:           "linux",
 			},
 		},
+	})
+	if err != nil {
+		panic(err)
 	}
-	manList := &manifestlist.DeserializedManifestList{
-		ManifestList: manifestList,
-	}
+	return manList, amdDig, armDig
+}
+
+func (suite *CacheTestSuite) TestUpdateManifestList() {
+	ctx := context.Background()
+	manList, amdDig, _ := dualArchManifestList()
 	artInfo1 := lib.ArtifactInfo{
 		Repository: "library/hello-world",
 		Digest:     amdDig,
@@ -118,61 +131,121 @@ func (suite *CacheTestSuite) TestUpdateManifestList() {
 	suite.Assert().Equal(len(newMan.References()), 1)
 }
 
-func (suite *CacheTestSuite) TestPushManifestList() {
+func (suite *CacheTestSuite) TestPushManifestListPartial() {
+	defer suite.local.AssertExpectations(suite.T())
 	ctx := context.Background()
-	amdDig := "sha256:1a9ec845ee94c202b2d5da74a24f0ed2058318bfa9879fa541efaecba272e86b"
-	armDig := "sha256:92c7f9c92844bbbb5d0a101b22f7c2a7949e40f8ea90c8b3bc396879d95e899a"
-	manifestList := manifestlist.ManifestList{
-		Versioned: manifest.Versioned{
-			SchemaVersion: 2,
-			MediaType:     manifestlist.MediaTypeManifestList,
-		},
-		Manifests: []manifestlist.ManifestDescriptor{
-			{
-				Descriptor: distribution.Descriptor{
-					Digest:    digest.Digest(amdDig),
-					Size:      3253,
-					MediaType: schema2.MediaTypeManifest,
-				},
-				Platform: manifestlist.PlatformSpec{
-					Architecture: "amd64",
-					OS:           "linux",
-				},
-			}, {
-				Descriptor: distribution.Descriptor{
-					Digest:    digest.Digest(armDig),
-					Size:      3253,
-					MediaType: schema2.MediaTypeManifest,
-				},
-				Platform: manifestlist.PlatformSpec{
-					Architecture: "arm",
-					OS:           "linux",
-				},
-			},
-		},
-	}
-	manList := &manifestlist.DeserializedManifestList{
-		ManifestList: manifestList,
-	}
+	manList, amdDig, _ := dualArchManifestList()
 	repo := "library/hello-world"
-	artInfo1 := lib.ArtifactInfo{
-		Repository: repo,
-		Digest:     amdDig,
-		Tag:        "",
-	}
-	ar := &artifact.Artifact{}
 	_, payload, err := manList.Payload()
-	suite.Nil(err)
-	originDigest := digest.FromBytes(payload)
+	suite.Require().NoError(err)
+	originDigest := string(digest.FromBytes(payload))
 
-	suite.local.On("GetManifest", ctx, artInfo1).Return(ar, nil)
+	trimmed, err := manifestlist.FromDescriptors([]manifestlist.ManifestDescriptor{manList.Manifests[0]})
+	suite.Require().NoError(err)
+	_, trimmedPayload, err := trimmed.Payload()
+	suite.Require().NoError(err)
+	trimmedDig := string(digest.FromBytes(trimmedPayload))
+
+	art := lib.ArtifactInfo{Repository: repo, Digest: originDigest, Tag: "latest"}
+	suite.local.On("GetManifest", ctx, lib.ArtifactInfo{Repository: repo, Digest: amdDig}).Return(&artifact.Artifact{}, nil)
 	suite.local.On("GetManifest", ctx, mock.Anything).Return(nil, nil)
-
-	suite.local.On("PushManifest", repo, originDigest, mock.Anything).Return(fmt.Errorf("wrong digest"))
-	suite.local.On("PushManifest", repo, mock.Anything, mock.Anything).Return(nil)
+	suite.local.On("PushManifest", repo, trimmedDig, mock.Anything).Once().Return(nil)
+	suite.local.On("PushManifest", repo, "latest", mock.Anything).Once().Return(nil)
 	suite.local.On("UpdatePullTime", ctx, mock.Anything).Return(nil)
 
-	err = suite.mListCache.push(ctx, "library/hello-world", string(originDigest), manList)
+	err = suite.mListCache.push(ctx, art, manList)
+	suite.Require().Nil(err)
+
+	var mapped string
+	err = suite.cache.Fetch(ctx, TrimmedManifestlist+originDigest, &mapped)
+	suite.Require().NoError(err)
+	suite.Equal(trimmedDig, mapped)
+}
+
+func (suite *CacheTestSuite) TestPushManifestListComplete() {
+	defer suite.local.AssertExpectations(suite.T())
+	ctx := context.Background()
+	manList, amdDig, armDig := dualArchManifestList()
+	repo := "library/hello-world"
+	_, payload, err := manList.Payload()
+	suite.Require().NoError(err)
+	originDigest := string(digest.FromBytes(payload))
+	art := lib.ArtifactInfo{Repository: repo, Digest: originDigest, Tag: "latest"}
+
+	suite.local.On("GetManifest", ctx, lib.ArtifactInfo{Repository: repo, Digest: amdDig}).Return(&artifact.Artifact{}, nil)
+	suite.local.On("GetManifest", ctx, lib.ArtifactInfo{Repository: repo, Digest: armDig}).Return(&artifact.Artifact{}, nil)
+	suite.local.On("PushManifest", repo, originDigest, manList).Once().Return(nil)
+	suite.local.On("PushManifest", repo, "latest", manList).Once().Return(nil)
+	suite.local.On("UpdatePullTime", ctx, mock.Anything).Return(nil)
+
+	// Ensure a stale trimmed mapping is cleared once the original is stored.
+	suite.Require().NoError(suite.cache.Save(ctx, TrimmedManifestlist+originDigest, "sha256:deadbeef"))
+
+	err = suite.mListCache.push(ctx, art, manList)
+	suite.Require().Nil(err)
+
+	var mapped string
+	err = suite.cache.Fetch(ctx, TrimmedManifestlist+originDigest, &mapped)
+	suite.ErrorIs(err, libCache.ErrNotFound)
+}
+
+func (suite *CacheTestSuite) TestEnsureOriginalIfComplete_PushesWhenReady() {
+	defer suite.local.AssertExpectations(suite.T())
+	ctx := context.Background()
+	manList, amdDig, armDig := dualArchManifestList()
+	repo := "library/hello-world"
+	_, payload, err := manList.Payload()
+	suite.Require().NoError(err)
+	originDigest := string(digest.FromBytes(payload))
+	art := lib.ArtifactInfo{Repository: repo, Digest: originDigest, Tag: "latest"}
+
+	suite.local.On("GetManifest", ctx, lib.ArtifactInfo{Repository: repo, Digest: amdDig}).Return(&artifact.Artifact{}, nil)
+	suite.local.On("GetManifest", ctx, lib.ArtifactInfo{Repository: repo, Digest: armDig}).Return(&artifact.Artifact{}, nil)
+	suite.local.On("PushManifest", repo, originDigest, manList).Once().Return(nil)
+	suite.local.On("PushManifest", repo, "latest", manList).Once().Return(nil)
+	suite.local.On("UpdatePullTime", ctx, mock.Anything).Return(nil)
+
+	pushed, err := suite.mListCache.EnsureOriginalIfComplete(ctx, art, manList)
+	suite.Require().NoError(err)
+	suite.True(pushed)
+}
+
+func (suite *CacheTestSuite) TestEnsureOriginalIfComplete_SkipsWhenIncomplete() {
+	defer suite.local.AssertExpectations(suite.T())
+	ctx := context.Background()
+	manList, amdDig, _ := dualArchManifestList()
+	repo := "library/hello-world"
+	_, payload, err := manList.Payload()
+	suite.Require().NoError(err)
+	originDigest := string(digest.FromBytes(payload))
+	art := lib.ArtifactInfo{Repository: repo, Digest: originDigest, Tag: "latest"}
+
+	suite.local.On("GetManifest", ctx, lib.ArtifactInfo{Repository: repo, Digest: amdDig}).Return(&artifact.Artifact{}, nil)
+	suite.local.On("GetManifest", ctx, mock.Anything).Return(nil, nil)
+
+	pushed, err := suite.mListCache.EnsureOriginalIfComplete(ctx, art, manList)
+	suite.Require().NoError(err)
+	suite.False(pushed)
+}
+
+func (suite *CacheTestSuite) TestPushManifestListSkipsTrimmedWhenOriginalExists() {
+	defer suite.local.AssertExpectations(suite.T())
+	ctx := context.Background()
+	manList, amdDig, _ := dualArchManifestList()
+	repo := "library/hello-world"
+	_, payload, err := manList.Payload()
+	suite.Require().NoError(err)
+	originDigest := string(digest.FromBytes(payload))
+	art := lib.ArtifactInfo{Repository: repo, Digest: originDigest, Tag: "latest"}
+
+	// Only amd64 child is present, so updateManifestList returns a partial set,
+	// but the original index artifact is already stored locally.
+	suite.local.On("GetManifest", ctx, lib.ArtifactInfo{Repository: repo, Digest: amdDig}).Return(&artifact.Artifact{}, nil)
+	suite.local.On("GetManifest", ctx, lib.ArtifactInfo{Repository: repo, Digest: originDigest}).Return(&artifact.Artifact{}, nil)
+	suite.local.On("GetManifest", ctx, mock.Anything).Return(nil, nil)
+	suite.local.On("PushManifest", repo, "latest", manList).Once().Return(nil)
+
+	err = suite.mListCache.push(ctx, art, manList)
 	suite.Require().Nil(err)
 }
 

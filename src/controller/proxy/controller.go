@@ -38,13 +38,22 @@ import (
 	model_tag "github.com/goharbor/harbor/src/pkg/tag/model/tag"
 )
 
-const (
+var (
 	// wait more time than manifest (maxManifestWait) because manifest list depends on manifest ready
 	maxManifestListWait = 20
 	maxManifestWait     = 10
 	sleepIntervalSec    = 20
 	// keep manifest list in cache for one week
 	manifestListCacheInterval = 7 * 24 * 60 * 60 * time.Second
+	// backoff rematerialize attempts for the same upstream digest (errors or incomplete children)
+	manifestListIncompleteInterval = 60 * time.Second
+	// ensureOriginalManifestListAsync runs rematerialize in a goroutine; tests may set false
+	ensureOriginalManifestListAsync = true
+)
+
+const (
+	manifestListIncompletePrefix  = "manifestlist-incomplete:"
+	materializeManifestListPrefix = "materialize-manifestlist:"
 )
 
 var (
@@ -72,11 +81,12 @@ type Controller interface {
 }
 
 type controller struct {
-	blobCtl         blob.Controller
-	artifactCtl     artifact.Controller
-	local           localInterface
-	cache           cache.Cache
-	handlerRegistry map[string]ManifestCacheHandler
+	blobCtl           blob.Controller
+	artifactCtl       artifact.Controller
+	local             localInterface
+	cache             cache.Cache
+	handlerRegistry   map[string]ManifestCacheHandler
+	manifestListCache *ManifestListCache
 }
 
 // ControllerInstance -- Get the proxy controller instance
@@ -85,33 +95,112 @@ func ControllerInstance() Controller {
 	// Because LocalHelper is not ready unless core startup completely
 	once.Do(func() {
 		l := newLocalHelper()
+		registry, manListCache := NewCacheHandlerRegistry(l)
 		ctl = &controller{
-			blobCtl:         blob.Ctl,
-			artifactCtl:     artifact.Ctl,
-			local:           newLocalHelper(),
-			cache:           cache.Default(),
-			handlerRegistry: NewCacheHandlerRegistry(l),
+			blobCtl:           blob.Ctl,
+			artifactCtl:       artifact.Ctl,
+			local:             newLocalHelper(),
+			cache:             cache.Default(),
+			handlerRegistry:   registry,
+			manifestListCache: manListCache,
 		}
 	})
 
 	return ctl
 }
 
-func (c *controller) EnsureTag(ctx context.Context, art lib.ArtifactInfo, tagName string) error {
-	// search the digest in cache and query with trimmed digest
-	var trimmedDigest string
-	err := c.cache.Fetch(ctx, TrimmedManifestlist+art.Digest, &trimmedDigest)
-	if errors.Is(err, cache.ErrNotFound) { // nolint:revive
-		// skip to update digest, continue
-	} else if err != nil {
-		// for other error, return
-		return err
-	} else {
-		// found in redis, update the digest
-		art.Digest = trimmedDigest
-		log.Debugf("Found trimmed digest: %v", trimmedDigest)
+func manifestListIncompleteKey(repo, dig string) string {
+	return manifestListIncompletePrefix + repo + ":" + dig
+}
+
+func materializeManifestListKey(repo, dig string) string {
+	return materializeManifestListPrefix + repo + ":" + dig
+}
+
+// scheduleEnsureOriginalManifestList rematerializes the original index from cached bytes
+// when every child is already local. Skips trimmed writes and the miss-path wait loop.
+func (c *controller) scheduleEnsureOriginalManifestList(ctx context.Context, art lib.ArtifactInfo, content []byte, contentType string) {
+	if ensureOriginalManifestListAsync {
+		go func() {
+			c.ensureOriginalManifestList(orm.Copy(ctx), art, content, contentType)
+		}()
+		return
 	}
+	c.ensureOriginalManifestList(ctx, art, content, contentType)
+}
+
+func (c *controller) ensureOriginalManifestList(ctx context.Context, art lib.ArtifactInfo, content []byte, contentType string) {
+	if c.cache == nil || c.manifestListCache == nil || len(art.Digest) == 0 || len(content) == 0 {
+		return
+	}
+	incompleteKey := manifestListIncompleteKey(art.Repository, art.Digest)
+	if c.cache.Contains(ctx, incompleteKey) {
+		log.Debugf("skip rematerialize for %v:%v, incomplete cooldown active", art.Repository, art.Digest)
+		return
+	}
+	inflightKey := materializeManifestListKey(art.Repository, art.Digest)
+	if !inflightChecker.addRequest(inflightKey) {
+		return
+	}
+	defer inflightChecker.removeRequest(inflightKey)
+	// Set cooldown before work so unmarshal/DB failures cannot stampede retries.
+	// Cleared below only when the original index is successfully rematerialized.
+	if err := c.cache.Save(ctx, incompleteKey, "1", manifestListIncompleteInterval); err != nil {
+		log.Warningf("failed to save rematerialize cooldown for %v, error %v", incompleteKey, err)
+	}
+
+	man, _, err := distribution.UnmarshalManifest(contentType, content)
+	if err != nil {
+		log.Errorf("failed to unmarshal cached manifest list for rematerialize, error %v", err)
+		return
+	}
+	pushed, err := c.manifestListCache.EnsureOriginalIfComplete(ctx, art, man)
+	if err != nil {
+		log.Errorf("failed to rematerialize original manifest list %v:%v, error %v", art.Repository, art.Digest, err)
+		return
+	}
+	if pushed {
+		if err := c.cache.Delete(ctx, incompleteKey); err != nil && !errors.Is(err, cache.ErrNotFound) {
+			log.Warningf("failed to clear incomplete cooldown for %v, error %v", incompleteKey, err)
+		}
+		log.Debugf("rematerialized original manifest list %v:%v from redis cache", art.Repository, art.Digest)
+		return
+	}
+	log.Debugf("children incomplete for %v:%v", art.Repository, art.Digest)
+}
+
+// lookupArtifactForTag finds the local artifact that a tag should attach to.
+// The original upstream digest takes priority over any trimmed-digest mapping.
+func (c *controller) lookupArtifactForTag(ctx context.Context, art lib.ArtifactInfo) (*artifact.Artifact, error) {
 	a, err := c.local.GetManifest(ctx, art)
+	if err != nil {
+		return nil, err
+	}
+	if a != nil {
+		return a, nil
+	}
+	if c.cache == nil {
+		return nil, nil
+	}
+	// Fall back to the trimmed digest mapping while the original index is not stored yet.
+	var trimmedDigest string
+	err = c.cache.Fetch(ctx, TrimmedManifestlist+art.Digest, &trimmedDigest)
+	if errors.Is(err, cache.ErrNotFound) { // nolint:revive
+		return nil, nil
+	}
+	if err != nil {
+		return nil, err
+	}
+	if len(trimmedDigest) == 0 {
+		return nil, nil
+	}
+	art.Digest = trimmedDigest
+	log.Debugf("Found trimmed digest: %v", trimmedDigest)
+	return c.local.GetManifest(ctx, art)
+}
+
+func (c *controller) EnsureTag(ctx context.Context, art lib.ArtifactInfo, tagName string) error {
+	a, err := c.lookupArtifactForTag(ctx, art)
 	if err != nil {
 		return err
 	}
@@ -219,8 +308,17 @@ func (c *controller) UseLocalManifest(ctx context.Context, art lib.ArtifactInfo,
 		log.Debugf("failed to get the manifest list content type, not use local. error:%v", err)
 		return false, nil, nil
 	}
+	upstreamDig := string(desc.Digest)
 	log.Debugf("Get the manifest list with key=cache:%v", manifestListKey(art.Repository, art))
-	return true, &ManifestList{content, string(desc.Digest), contentType}, nil
+	// Redis is a hot cache of the original bytes. If the upstream digest is not stored
+	// locally (or a tag still points at a trimmed digest), try pushOriginal from cache
+	// when every child is already present — without re-running the trimmed/wait path.
+	if a == nil || a.Digest != upstreamDig {
+		ensureArt := art
+		ensureArt.Digest = upstreamDig
+		c.scheduleEnsureOriginalManifestList(ctx, ensureArt, content, contentType)
+	}
+	return true, &ManifestList{content, upstreamDig, contentType}, nil
 }
 
 func manifestListKey(repo string, art lib.ArtifactInfo) string {
