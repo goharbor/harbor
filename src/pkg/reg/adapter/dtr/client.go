@@ -84,8 +84,8 @@ func (c *Client) getAndIteratePagination(endpoint string, v any) error {
 		if err != nil {
 			return err
 		}
-		defer resp.Body.Close()
 		data, err := io.ReadAll(resp.Body)
+		_ = resp.Body.Close()
 		if err != nil {
 			return err
 		}
@@ -135,8 +135,8 @@ func (c *Client) getRepositories() ([]*model.Repository, error) {
 		if err != nil {
 			return nil, err
 		}
-		defer resp.Body.Close()
 		data, err := io.ReadAll(resp.Body)
+		_ = resp.Body.Close()
 		if err != nil {
 			return nil, err
 		}
@@ -216,8 +216,8 @@ func (c *Client) getNamespaces() ([]Account, error) {
 		if err != nil {
 			return nil, err
 		}
-		defer resp.Body.Close()
 		data, err := io.ReadAll(resp.Body)
+		_ = resp.Body.Close()
 		if err != nil {
 			return nil, err
 		}
