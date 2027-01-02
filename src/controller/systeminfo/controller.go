@@ -116,7 +116,7 @@ func (c *controller) GetInfo(ctx context.Context, opt Options) (*Data, error) {
 	if !opt.WithProtectedInfo {
 		return res, nil
 	}
-	extURL := cfg[common.ExtEndpoint].(string)
+	extURL := utils.SafeCastString(cfg[common.ExtEndpoint])
 	var registryURL string
 	if l := strings.Split(extURL, "://"); len(l) > 1 {
 		registryURL = l[1]
