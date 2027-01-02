@@ -63,37 +63,11 @@
                 </label>
 
                 <div class="clr-control-container">
-                    <span
-                        *ngIf="!rolesLoaded"
-                        class="spinner spinner-inline"></span>
-                    <div class="role-radio-list" *ngIf="rolesLoaded">
-                        <div *ngFor="let r of roles">
-                            <clr-radio-wrapper>
-                                <input
-                                    clrRadio
-                                    type="radio"
-                                    name="member_role"
-                                    id="add-member-role-{{ r.id }}"
-                                    [value]="r.id"
-                                    [(ngModel)]="roleId" />
-                                <label for="add-member-role-{{ r.id }}">
-                                    <strong *ngIf="r.is_builtin">{{
-                                        getRoleDisplayName(r) | translate
-                                    }}</strong>
-                                    <span *ngIf="!r.is_builtin">{{
-                                        r.name
-                                    }}</span>
-                                    <span
-                                        *ngIf="r.is_builtin"
-                                        class="label label-blue role-builtin-badge"
-                                        >{{
-                                            'MEMBER.BUILT_IN' | translate
-                                        }}</span
-                                    >
-                                </label>
-                            </clr-radio-wrapper>
-                        </div>
-                    </div>
+                    <hbr-role-picker
+                        idPrefix="add-member-role"
+                        [roleGroups]="roleGroups"
+                        name="member_role"
+                        [(ngModel)]="roleId"></hbr-role-picker>
                 </div>
             </div>
         </form>

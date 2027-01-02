@@ -26,6 +26,24 @@ const BUILTIN_ROLE_I18N_KEYS: Record<string, string> = {
     limitedGuest: 'MEMBER.LIMITED_GUEST',
 };
 
+export interface RoleGroup {
+    label: string;
+    roles: Role[];
+}
+
+export function groupRoles(roles: Role[]): RoleGroup[] {
+    return [
+        {
+            label: 'MEMBER.BUILT_IN_ROLES',
+            roles: roles.filter(role => role.is_builtin),
+        },
+        {
+            label: 'MEMBER.CUSTOM_ROLES',
+            roles: roles.filter(role => !role.is_builtin),
+        },
+    ];
+}
+
 /**
  * Returns the i18n key of a built-in role, or the verbatim name of a custom one.
  * Custom names are arbitrary strings, so a caller must never pipe the result

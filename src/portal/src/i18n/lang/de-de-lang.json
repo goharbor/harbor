@@ -332,7 +332,9 @@
         "GROUP_NAME_REQUIRED": "Ein Gruppenname ist erforderlich",
         "NON_EXISTENT_GROUP": "Der Gruppenname existiert nicht",
         "GROUP_ALREADY_ADDED": "Die Gruppe wurde bereits dem Projekt hinzugefügt",
-        "BUILT_IN": "Vordefiniert"
+        "BUILT_IN": "Vordefiniert",
+        "BUILT_IN_ROLES": "Vordefinierte Rollen",
+        "CUSTOM_ROLES": "Benutzerdefinierte Rollen"
     },
     "ROBOT_ACCOUNT": {
         "NAME": "Name",
@@ -1474,8 +1476,7 @@
         "SCANNED_BY": "Gescannt von:",
         "IMAGE_SCANNERS": "Image Scanner",
         "ALL_SCANNERS": "Alle Scanner",
-        "HELP_INFO_1": "Der Standardscanner wurde installiert. Um andere Scanner zu installieren, siehe ",
-        "HELP_INFO_2": "Dokumentation.",
+        "DEFAULT_SCANNER_INSTALLED": "Der Standardscanner wurde installiert.",
         "NO_DEFAULT_SCANNER": "Kein Standardscanner"
     },
     "DISTRIBUTION": {

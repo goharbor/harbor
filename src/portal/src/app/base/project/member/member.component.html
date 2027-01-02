@@ -54,8 +54,11 @@
                         'MEMBER.SET_ROLE' | translate
                     }}</label>
                     <div class="role-list-scroll">
+                        @for (group of roleGroups; track group.label) { @if
+                        (!$first && group.roles.length) {
+                        <div class="dropdown-divider"></div>
+                        } @for (role of group.roles; track role.id) {
                         <button
-                            *ngFor="let role of builtinRoles"
                             clrDropdownItem
                             (click)="changeMembersRole(selectedRow, role.id)"
                             [disabled]="
@@ -64,26 +67,16 @@
                                     hasUpdateMemberPermission
                                 ) || onlySelf
                             ">
+                            @if (role.is_builtin) {
                             {{ getRoleDisplayName(role) | translate }}
                             <span class="label label-blue role-builtin-badge">{{
                                 'MEMBER.BUILT_IN' | translate
                             }}</span>
-                        </button>
-                        <div
-                            class="dropdown-divider"
-                            *ngIf="customRoles.length"></div>
-                        <button
-                            *ngFor="let role of customRoles"
-                            clrDropdownItem
-                            (click)="changeMembersRole(selectedRow, role.id)"
-                            [disabled]="
-                                !(
-                                    selectedRow.length &&
-                                    hasUpdateMemberPermission
-                                ) || onlySelf
-                            ">
+                            } @else {
                             {{ role.name }}
+                            }
                         </button>
+                        } }
                     </div>
                     <div class="dropdown-divider"></div>
                     <button
@@ -151,12 +144,10 @@
     </div>
     <add-member
         [projectId]="projectId"
-        [roles]="roles"
-        [rolesLoaded]="rolesLoaded"
+        [roleGroups]="roleGroups"
         (added)="addedMember($event)"></add-member>
     <add-group
         [projectId]="projectId"
-        [roles]="roles"
-        [rolesLoaded]="rolesLoaded"
+        [roleGroups]="roleGroups"
         (added)="addedGroup($event)"></add-group>
 </div>

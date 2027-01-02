@@ -1,0 +1,23 @@
+:host {
+    display: block;
+}
+
+.role-radio-list {
+    max-height: 200px;
+    overflow-y: auto;
+    padding-right: 4px;
+}
+
+.role-radio-list fieldset {
+    border: 0;
+    margin: 0;
+    padding: 0;
+}
+
+.role-radio-list fieldset + fieldset {
+    margin-top: 0.5rem;
+}
+
+.role-radio-list legend {
+    font-weight: 600;
+}

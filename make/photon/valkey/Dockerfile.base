@@ -8,9 +8,32 @@ ARG VALKEY_SHA256
 
 # ---- amd64: use tdnf package (unchanged from original) ----
 FROM goharbor/photon:5.0 AS amd64-base
-RUN tdnf install -y shadow >> /dev/null \
-    && groupadd -g 999 valkey \
-    && useradd -u 999 -g 999 -c "Valkey Database Server" -d /var/lib/redis -s /sbin/nologin -m valkey
+# Terminate the final record so read sees it and new entries start on a new line.
+# Reserve GID 999 before package scripts can allocate it to utmp.
+RUN set -e; \
+    for file in /etc/group /etc/passwd; do \
+        while IFS= read -r line; do :; done < "$file"; \
+        if [ -n "$line" ]; then printf '\n' >> "$file"; fi; \
+    done; \
+    group_exists=false; \
+    while IFS=: read -r name password gid members; do \
+        case "$name:$gid" in \
+            valkey:999) group_exists=true ;; \
+            valkey:*|*:999) echo "Conflicting group: $name ($gid)" >&2; exit 1 ;; \
+        esac; \
+    done < /etc/group; \
+    if [ "$group_exists" = false ]; then echo 'valkey:x:999:' >> /etc/group; fi; \
+    tdnf install -y shadow >> /dev/null; \
+    user_exists=false; \
+    while IFS=: read -r name password uid gid rest; do \
+        case "$name:$uid:$gid" in \
+            valkey:999:999) user_exists=true ;; \
+            valkey:*|*:999:*) echo "Conflicting user: $name ($uid:$gid)" >&2; exit 1 ;; \
+        esac; \
+    done < /etc/passwd; \
+    if [ "$user_exists" = false ]; then \
+        useradd -u 999 -g 999 -c "Valkey Database Server" -d /var/lib/redis -s /sbin/nologin -m valkey; \
+    fi
 RUN tdnf install -y valkey && tdnf clean all
 
 # ---- arm64: build from source (Photon OS has no valkey package for aarch64) ----
@@ -31,10 +54,33 @@ RUN curl -fsSL -o valkey.tar.gz \
 RUN strip /usr/local/bin/valkey-* || true
 
 FROM goharbor/photon:5.0 AS arm64-base
-RUN tdnf install -y shadow openssl >> /dev/null \
-    && groupadd -g 999 valkey \
-    && useradd -u 999 -g 999 -c "Valkey Database Server" -d /var/lib/redis -s /sbin/nologin -m valkey \
-    && tdnf clean all
+# Terminate the final record so read sees it and new entries start on a new line.
+# Reserve GID 999 before package scripts can allocate it to utmp.
+RUN set -e; \
+    for file in /etc/group /etc/passwd; do \
+        while IFS= read -r line; do :; done < "$file"; \
+        if [ -n "$line" ]; then printf '\n' >> "$file"; fi; \
+    done; \
+    group_exists=false; \
+    while IFS=: read -r name password gid members; do \
+        case "$name:$gid" in \
+            valkey:999) group_exists=true ;; \
+            valkey:*|*:999) echo "Conflicting group: $name ($gid)" >&2; exit 1 ;; \
+        esac; \
+    done < /etc/group; \
+    if [ "$group_exists" = false ]; then echo 'valkey:x:999:' >> /etc/group; fi; \
+    tdnf install -y shadow openssl >> /dev/null; \
+    user_exists=false; \
+    while IFS=: read -r name password uid gid rest; do \
+        case "$name:$uid:$gid" in \
+            valkey:999:999) user_exists=true ;; \
+            valkey:*|*:999:*) echo "Conflicting user: $name ($uid:$gid)" >&2; exit 1 ;; \
+        esac; \
+    done < /etc/passwd; \
+    if [ "$user_exists" = false ]; then \
+        useradd -u 999 -g 999 -c "Valkey Database Server" -d /var/lib/redis -s /sbin/nologin -m valkey; \
+    fi; \
+    tdnf clean all
 COPY --from=arm64-builder /usr/local/bin/valkey-server /usr/local/bin/valkey-server
 COPY --from=arm64-builder /usr/local/bin/valkey-cli /usr/local/bin/valkey-cli
 COPY --from=arm64-builder /usr/local/bin/valkey-check-aof /usr/local/bin/valkey-check-aof

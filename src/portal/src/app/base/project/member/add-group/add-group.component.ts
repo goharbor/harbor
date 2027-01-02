@@ -31,8 +31,7 @@ import { UserGroup } from 'ng-swagger-gen/models/user-group';
 import { ClrLoadingState } from '@clr/angular';
 import { MemberService } from 'ng-swagger-gen/services/member.service';
 import { MessageHandlerService } from '../../../../shared/services/message-handler.service';
-import { roleDisplayName } from '../../../../shared/units/role-util';
-import { Role } from '../../../../../../ng-swagger-gen/models/role';
+import { RoleGroup } from '../../../../shared/units/role-util';
 
 @Component({
     selector: 'add-group',
@@ -56,10 +55,7 @@ export class AddGroupComponent implements OnInit, OnDestroy {
     inlineAlert: InlineAlertComponent;
 
     @Input() projectId: number;
-    // Shared with the add-member dialog by the parent page, which loads the role
-    // list once for both.
-    @Input() roles: Role[] = [];
-    @Input() rolesLoaded: boolean = false;
+    @Input() roleGroups: RoleGroup[] | null = null;
     @Output() added = new EventEmitter<boolean>();
 
     checkOnGoing: boolean = false;
@@ -240,20 +236,8 @@ export class AddGroupComponent implements OnInit, OnDestroy {
             this.isGroupNameValid &&
             this.currentForm &&
             this.currentForm.valid &&
-            !this.checkOnGoing &&
-            // The picker is empty until the roles arrive while roleId still holds
-            // its default, so submitting early would silently create a project
-            // admin.
-            this.hasValidRole()
+            !this.checkOnGoing
         );
-    }
-
-    hasValidRole(): boolean {
-        return this.rolesLoaded && this.roles.some(r => r.id === this.roleId);
-    }
-
-    getRoleDisplayName(role: Role): string {
-        return roleDisplayName(role);
     }
 
     selectGroup(groupName) {
