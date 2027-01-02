@@ -57,14 +57,17 @@ func Handle(ctx context.Context, event *Event) error {
 		ctx = context.WithValue(ctx, operator.ContextKey{}, event.Operator)
 	}
 
+	var errs []error
 	for _, policy := range policies {
 		id, err := replication.Ctl.Start(ctx, policy, event.Resource, task.ExecutionTriggerEvent)
 		if err != nil {
-			return err
+			log.Errorf("failed to start replication execution for policy %d (%s): %v", policy.ID, policy.Name, err)
+			errs = append(errs, err)
+			continue
 		}
 		log.Debugf("%s event received, the replication execution %d started", event.Type, id)
 	}
-	return nil
+	return errors.Join(errs...)
 }
 
 func getRelatedPolicies(ctx context.Context, resource *model.Resource) ([]*repctlmodel.Policy, error) {
@@ -91,7 +94,8 @@ func getRelatedPolicies(ctx context.Context, resource *model.Resource) ([]*repct
 
 		resources, err := filter.DoFilterResources([]*model.Resource{resource}, policy.Filters)
 		if err != nil {
-			return nil, err
+			log.Errorf("failed to filter resources for replication policy %d (%s): %v", policy.ID, policy.Name, err)
+			continue
 		}
 		// doesn't match the filters
 		if len(resources) == 0 {
