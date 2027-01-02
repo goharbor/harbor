@@ -14,7 +14,13 @@
 
 package model
 
-import "github.com/goharbor/harbor/src/lib/errors"
+import (
+	"path"
+
+	"github.com/bmatcuk/doublestar"
+
+	"github.com/goharbor/harbor/src/lib/errors"
+)
 
 // const definition
 const (
@@ -61,6 +67,12 @@ func (f *Filter) Validate() error {
 					WithMessage("only tag and label filter support decoration")
 			}
 		}
+		if (f.Type == FilterTypeName || f.Type == FilterTypeTag) && value != "" {
+			if err := validateGlobPattern(value); err != nil {
+				return errors.New(err).WithCode(errors.BadRequestCode).
+					WithMessagef("invalid %s filter pattern %q: %v", f.Type, value, err)
+			}
+		}
 	case FilterTypeLabel:
 		labels, ok := f.Value.([]any)
 		if !ok {
@@ -96,4 +108,14 @@ type Trigger struct {
 // TriggerSettings is the setting about the trigger
 type TriggerSettings struct {
 	Cron string `json:"cron"`
+}
+
+func validateGlobPattern(pattern string) error {
+	if _, err := doublestar.Match(pattern, ""); err != nil {
+		return err
+	}
+	if _, err := path.Match(pattern, ""); err != nil {
+		return err
+	}
+	return nil
 }
